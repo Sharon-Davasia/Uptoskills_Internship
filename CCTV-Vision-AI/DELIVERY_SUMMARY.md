@@ -24,11 +24,13 @@ original repository content is untouched — verified in §9.
 | 8 | Windows setup and launch scripts | ✅ `setup.bat`, `run.bat` (self-verifying) |
 | 9 | Tested dependency requirements | ✅ exact pins, dry-run resolved |
 | 10 | Model verification report | ✅ `MODEL_VERIFICATION.md` |
-| 11 | Application test report | ✅ `TEST_REPORT.md` — 99/99 passing |
+| 11 | Application test report | ✅ `TEST_REPORT.md` — 128/128 passing |
 | 12 | Known limitations document | ✅ `KNOWN_LIMITATIONS.md` — 12 items |
 | 13 | Demonstration guide | ✅ `DEMO_GUIDE.md` — 6-minute walkthrough |
 | 14 | Viva preparation reference | ✅ `docs/VIVA_REFERENCE.md` |
-| 15 | Pendrive-ready project folder | ✅ see §8 |
+| 15 | Pendrive-ready project folder | ✅ portable paths, verified by moving the tree |
+| 16 | Windows compatibility review | ✅ `WINDOWS_COMPATIBILITY.md` — per-package wheel + runtime status |
+| 17 | Relocation & offline evidence | ✅ `RELOCATION_AND_OFFLINE.md` |
 
 ---
 
@@ -79,7 +81,7 @@ All executed on real repository video, on CPU, on 2026-12-09.
 | Module D from the UI | 20 frames, 3 alerts, 8.7 fps |
 | Diagnostics self-test | 29 PASS / 2 environment facts / 0 defects |
 | End-to-end smoke test | **ALL CHECKS PASSED** |
-| Test suite | **99 / 99 passed** |
+| Test suite | **128 / 128 passed** |
 
 ---
 
@@ -181,7 +183,7 @@ streamlit run app.py
 .venv\Scripts\python.exe -m pytest tests\ -q
 ```
 
-Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `99 passed`.
+Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `128 passed`.
 
 ---
 
@@ -242,6 +244,7 @@ These are implemented behaviours, not documentation claims:
 | 3 | Read `DEMO_GUIDE.md` once and rehearse the 6-minute flow | Smooth delivery |
 | 4 | Decide whether to present Modules B/C as "historical demonstration" or omit them | Sets expectations early, before examiners ask |
 | 5 | Optionally record a screen capture as a second fallback | Insurance on the day |
+| 6 | Confirm `py -3.11 --version` works before running `setup.bat` | The five newest pins publish no 3.10 wheels |
 
 ---
 
@@ -257,5 +260,5 @@ fully browsable archived demonstrations because their runtime weights are not
 available locally, and substituting other models would have misrepresented the work.
 The uncalibrated scoring mode, the missing raw footage, the validation/test AUC gap,
 the class imbalance and the untested Windows path are all disclosed in the interface
-and in five accompanying reports. 99 tests pass against the real repository artifacts,
+and in seven accompanying reports. 128 tests pass against the real repository artifacts,
 no metric is fabricated anywhere, and the original repository is byte-for-byte intact.

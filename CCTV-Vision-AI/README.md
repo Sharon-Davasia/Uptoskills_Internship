@@ -204,7 +204,7 @@ Expected results:
 | `verify_environment.py` | `RESULT: READY` |
 | `inspect_checkpoints.py` | `Total : 2 / 2` |
 | `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
-| `pytest tests -q` | `99 passed` |
+| `pytest tests -q` | `128 passed` |
 
 ---
 
@@ -373,7 +373,7 @@ These are implemented behaviours visible in the interface, not documentation cla
 - **Missing data is shown as missing.** NaN metrics display "not available".
 - **No network at inference.** All weights are local; System Diagnostics proves it by
   loading both checkpoints with outbound sockets blocked.
-- **Repository originals are untouched.** All 99 tests pass; `git status` shows only
+- **Repository originals are untouched.** All 128 tests pass; `git status` shows only
   the new `CCTV-Vision-AI/` directory.
 
 ---
@@ -391,7 +391,7 @@ Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
    (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
    misrepresent the original work.
 
-Additionally: this project has **never been executed on Windows**. All 99 tests and
+Additionally: this project has **never been executed on Windows**. All 128 tests and
 all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
 wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
 laptop before the examiners arrive.

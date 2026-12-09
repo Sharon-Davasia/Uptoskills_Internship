@@ -1,6 +1,6 @@
 # TEST REPORT — CCTV Vision AI
 
-**Executed:** 2026-12-09
+**Executed:** 2026-12-09 (final re-run 14:2x)
 **Host:** Linux (Debian), Python 3.11.2, 2 vCPU, 3.8 GB RAM, **no CUDA device**
 **PyTorch:** 2.3.1+cu121 (CUDA build, running on CPU) · **Ultralytics:** 8.4.53 · **OpenCV:** 5.1.0
 **Source samples:** repository videos (all annotated historical outputs — see limitation L2)
@@ -15,18 +15,36 @@ without execution. Tests that could not run on this host are listed explicitly i
 
 | Suite | Tests | Passed | Failed | Skipped |
 |---|---:|---:|---:|---:|
-| `test_checkpoint_loading.py` | 11 | 11 | 0 | 0 |
+| `test_checkpoint_loading.py` | 12 | 12 | 0 | 0 |
 | `test_preprocessing.py` | 9 | 9 | 0 | 0 |
-| `test_inference.py` | 21 | 21 | 0 | 0 |
+| `test_inference.py` | 20 | 20 | 0 | 0 |
 | `test_video_processing.py` | 18 | 18 | 0 | 0 |
 | `test_report_generation.py` | 27 | 27 | 0 | 0 |
 | `test_app_interaction.py` | 13 | 13 | 0 | 0 |
-| **Total** | **99** | **99** | **0** | **0** |
+| `test_portability.py` | 29 | 29 | 0 | 0 |
+| **Total** | **128** | **128** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-99 passed in 38.85s
+128 passed in 41.59s
 ```
+
+The 29 tests in `test_portability.py` were added in the final pass and cover what had
+no coverage before: portable path storage, dead-absolute re-anchoring, the absence of
+`taskkill` from the launcher, a `127.0.0.1`-only bind, pure-ASCII batch files, and that
+every `call :label` in both scripts has a matching label. They are described in
+`RELOCATION_AND_OFFLINE.md`.
+
+### Defects found in the final pass
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| 3 | Reports stored **absolute** paths, so any copy of the folder broke every clip, key frame and download link | A real run inside `/tmp/relotest` wrote `/tmp/relotest/CCTV-Vision-AI/outputs/...` | `config.portable()` / `resolve_portable()`; all writers portabilised; readers re-anchor dead absolutes |
+| 4 | `run.bat` force-killed whatever was on port 8501 (`taskkill /PID … /F`) | Code inspection | Rewritten to pick a free port in `8501..8520`; nothing is terminated |
+| 5 | `requirements.txt` pinned only `opencv-python-headless`, but `ultralytics 8.4.53` declares `opencv-python>=4.6.0` | PyPI metadata | Switched to `opencv-python==5.1.0.95`, one `cv2` build |
+| 6 | `setup.bat` accepted Python ≥3.10, but numpy/pandas/pillow/scikit-learn/streamlit publish no 3.10 wheels | PyPI `requires_python` | Hard gate on 3.11, with an actionable message on 3.10 |
+| 7 | Frame stride silently changed the temporal alert rules while the UI described it as a speed setting only | Code review | `stride_semantics()` in the run summary plus an amber warning in the UI when stride > 1 |
+| 8 | Calibration, CVSS-style "download" constructs and `AutoUpdate` were unverified claims | Static audit | `core/offline_guard.py`, 3 new diagnostics checks, checkpoint load with sockets blocked |
 
 ### Defects found by testing, and fixed
 
@@ -196,8 +214,8 @@ $ python scripts/smoke_test.py --frames 30
 ## 7. Diagnostics self-test result
 
 ```
-$ python scripts/../modules/diagnostics.py  (invoked via run_diagnostics_suite())
-PASSED 29 / 31
+$ python -c "from modules.diagnostics import run_diagnostics_suite; run_diagnostics_suite()"
+34 checks: 32 ok, 2 informational, 0 defects
 ```
 
 The two non-passing entries are **environment facts, not defects**, and are tagged
@@ -209,8 +227,13 @@ The two non-passing entries are **environment facts, not defects**, and are tagg
 | Calibration artefacts | none found | Documented limitation — runs uncalibrated by design |
 
 Everything else passed, including: both checkpoints loading, both forward passes,
-inference on real tensors, decoding three repository videos, and rejecting a
-deliberately corrupted file.
+inference on real tensors, decoding three repository videos, rejecting a deliberately
+corrupted file, and **both checkpoints loading with all outbound sockets blocked**
+(0 blocked calls attempted — see `RELOCATION_AND_OFFLINE.md`).
+
+Three offline checks were added in the final pass, taking diagnostics from 31 to 34:
+a static scan of the inference code for download constructs, a scan of the run log for
+evidence a download was attempted, and the socket-blocked checkpoint load.
 
 ---
 
@@ -223,7 +246,8 @@ claimed as passing.
 |---|---|---|
 | **Windows execution** of `setup.bat` / `run.bat` | Verification host is Linux | Run `setup.bat` then `run.bat` on the target laptop; both scripts print clear errors if a precondition fails |
 | **CUDA inference** | No GPU on the host | CUDA is selected automatically; force CPU with `set CCTV_VISION_DEVICE=cpu` to compare |
-| **Offline operation** | Network was available but not required; not tested with the interface disabled | Disconnect the network after `setup.bat` and confirm `run.bat` still starts and both modules run |
+| **Relocated project opened on a second machine** | Verified by renaming a copy twice within this host, not by opening it on another PC | Copy the repository to a USB drive, plug it into another machine and open `RELOCATION_AND_OFFLINE.md` §2 for what to check |
+| **Interface physically disconnected** | Outbound sockets were blocked instead, which is the stricter test — the attempt is recorded rather than merely failing | Disable Wi-Fi after `setup.bat` and open System Diagnostics; the network-blocked check should still pass |
 | **Browser video playback** | Verified only that outputs are H.264/yuv420p/faststart MP4 | Open the generated clip in Chrome/Edge; `browser_compatible` is reported per run |
 | **Multi-GPU / large-video soak** | Host has 2 vCPU and 3.8 GB RAM | Use a longer clip with `--frames 600` in the smoke test |
 | **Interaction of two modules on one video simultaneously** | Not a supported workflow (each module runs independently) | n/a |

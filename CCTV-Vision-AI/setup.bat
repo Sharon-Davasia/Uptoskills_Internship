@@ -30,26 +30,21 @@ echo   Project directory: "%APP_DIR%"
 echo.
 
 REM ---------- locate a usable Python ----------
+REM  Probed in a subroutine so no parenthesised block has to contain a
+REM  quoted Python one-liner. Candidates are tried in order and the first
+REM  one that really is 3.11 wins; a wrong "py -3" default is rejected here
+REM  rather than failing minutes later inside pip.
 set "PY_CMD="
-where py >nul 2>&1
-if not errorlevel 1 (
-    py -3.11 -c "import sys" >nul 2>&1
-    if not errorlevel 1 (
-        set "PY_CMD=py -3.11"
-    ) else (
-        py -3 -c "import sys; sys.exit(0 if sys.version_info[:2]==(3,11) else 1)" >nul 2>&1
-        if not errorlevel 1 set "PY_CMD=py -3"
-    )
-)
-if not defined PY_CMD (
-    where python >nul 2>&1
-    if not errorlevel 1 set "PY_CMD=python"
-)
+call :try_python py -3.11
+if not defined PY_CMD call :try_python py -3
+if not defined PY_CMD call :try_python python
+if not defined PY_CMD call :try_python python3.11
 
 if not defined PY_CMD (
-    echo [ERROR] Python was not found on this system.
+    echo [ERROR] Python 3.11 was not found on this system.
     echo.
-    echo   Install Python 3.10 or 3.11 from https://www.python.org/downloads/
+    echo   Install Python 3.11 from:
+    echo     https://www.python.org/downloads/release/python-3119/
     echo   During installation, tick "Add python.exe to PATH".
     echo   Then run this file again.
     echo.
@@ -157,3 +152,19 @@ echo ============================================================
 echo.
 pause
 endlocal
+exit /b 0
+
+
+REM ============================================================
+REM  :try_python  <candidate command>
+REM  Sets PY_CMD if <candidate> exists AND is exactly Python 3.11.
+REM  Returns silently otherwise so the caller can try the next one.
+REM ============================================================
+:try_python
+if defined PY_CMD exit /b 0
+%~1 -c "import sys" >nul 2>&1
+if errorlevel 1 exit /b 0
+%~1 -c "import sys;sys.exit(0 if sys.version_info[:2]==(3,11) else 1)" >nul 2>&1
+if errorlevel 1 exit /b 0
+set "PY_CMD=%~1"
+exit /b 0

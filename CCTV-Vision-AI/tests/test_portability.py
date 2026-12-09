@@ -161,6 +161,22 @@ def test_run_bat_binds_to_localhost_only():
     assert "0.0.0.0" not in script
 
 
+@pytest.mark.parametrize("name", ["setup.bat", "run.bat"])
+def test_batch_subroutines_are_defined(name):
+    """A `call :label` with no matching `:label` silently breaks the script."""
+    import re
+
+    script = (config.APP_ROOT / name).read_text()
+    labels = set(re.findall(r"(?m)^:(\w+)", script))
+    calls = set(re.findall(r"call\s+:(\w+)", script))
+    assert calls <= labels, f"{name} calls undefined labels: {sorted(calls - labels)}"
+
+
+def test_setup_bat_requires_python_311():
+    script = (config.APP_ROOT / "setup.bat").read_text()
+    assert "sys.version_info[:2]==(3,11)" in script
+
+
 def test_streamlit_config_binds_localhost():
     cfg = (config.APP_ROOT / ".streamlit" / "config.toml").read_text()
     assert 'address = "127.0.0.1"' in cfg

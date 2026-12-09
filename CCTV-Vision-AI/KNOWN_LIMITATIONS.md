@@ -149,12 +149,14 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 86 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 128 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
 **Residual risks:** Python launcher resolution (`py -3.11` vs `python`), antivirus
 interference with `pip install`, and path-length limits under deeply nested folders.
+No Python package fails to provide a Windows 3.11 wheel — that was checked against PyPI
+metadata for all 13 pins and is recorded in `WINDOWS_COMPATIBILITY.md`.
 
 **Mitigation:** `setup.bat` runs `scripts/verify_environment.py` and refuses to declare
 success unless both checkpoints load and execute. `run.bat` prints the environment
@@ -217,6 +219,36 @@ source frame at the source frame rate.
 
 ---
 
+## L13 — Python 3.11 is required, not merely preferred
+
+**Impact: medium — a wrong interpreter stops the install early.**
+
+Five pins (numpy 2.4.6, pandas 3.1.2, scikit-learn 1.9.1, pillow 13.0.0, streamlit
+1.68.0) publish **no Python 3.10 wheels**. Python 3.12+ is untested because torch 2.3.1
+has no cp312 wheels.
+
+**Mitigation:** `setup.bat` hard-gates on 3.11 and prints an actionable message on any
+other version, rather than failing minutes later inside pip. `scripts/verify_environment.py`
+and System Diagnostics apply the same rule. See `WINDOWS_COMPATIBILITY.md` §1.
+
+---
+
+## L14 — Offline operation was proven by blocking sockets, not by unplugging the network
+
+**Impact: low.**
+
+Every weight is a local file and a static audit of 36 modules found no download
+construct. Diagnostics additionally reloads both checkpoints with outbound sockets
+blocked and records 0 blocked calls. That is a stricter test than disabling the adapter,
+because an attempted connection is *recorded* rather than simply failing — but the
+adapter was never physically disabled, and none of this ran on Windows.
+
+**Mitigation:** after `setup.bat`, disable Wi-Fi on the audit laptop and open System
+Diagnostics; the network-blocked check should still pass. Full method in
+`RELOCATION_AND_OFFLINE.md`.
+
+---
+
 ## Summary for an examiner
 
 | Question | Honest answer |
@@ -227,4 +259,6 @@ source frame at the source frame rate.
 | Are B and C live? | No — missing runtime weights; archived demonstrations |
 | Is the demo footage raw? | No — all repository clips are annotated outputs; supply clean clips |
 | Was Windows tested? | No — scripts are provided and self-verifying, but untested on Windows here |
+| Does it work offline? | Yes — 36/36 modules clean, checkpoint load with sockets blocked, 0 blocked calls |
+| Does it survive being moved to a pendrive? | Yes — paths stored repository-relative; verified by renaming the tree twice |
 | Is any historical number presented as live? | Never — LIVE and HISTORICAL are separated everywhere |

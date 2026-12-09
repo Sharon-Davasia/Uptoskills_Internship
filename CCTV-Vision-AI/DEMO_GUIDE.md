@@ -48,9 +48,11 @@ and say why, before anyone asks.
 
 Then *Self-test → Run full diagnostics.* Let the rows appear.
 
-> "29 of 31 checks pass. The two that don't are facts about this laptop: there's no
+> "32 of 34 checks pass. The two that don't are facts about this laptop: there's no
 > GPU, and the original isotonic calibrators were never saved with the checkpoint.
-> Both are tagged as environment facts, not defects."
+> Both are tagged as environment facts, not defects. One of the passing checks proves
+> the offline claim directly — it reloads both checkpoints with every outbound socket
+> blocked and records zero attempted connections."
 
 ### 1:45 — Module A: live inference
 *Immediate Evidence Capture.*
