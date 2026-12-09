@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config, ui
+from core import config, theme, ui
 from core.historical import (
     load_interaction_batch_summary,
     load_interaction_cases,
@@ -41,19 +41,19 @@ def _duration_chart(case) -> go.Figure:
         scores = [float(e.get("max_suspicion_score") or 0) for e in case.events]
         fig.add_trace(go.Bar(
             x=labels, y=durs, name="duration (s)",
-            marker_color=["#e25555" if s >= 0.62 else "#4d8ef7" for s in scores],
+            marker_color=[theme.ERROR if s >= 0.62 else theme.SERIES[1] for s in scores],
             text=[f"{d:.2f}s" for d in durs], textposition="outside",
             hovertemplate="%{x}<br>duration %{y:.2f}s<extra></extra>",
         ))
         fig.add_hline(y=config.__dict__.get("TASK2_SUSPICIOUS_DURATION", 1.6),
-                      line=dict(color="#e6a33c", dash="dash", width=1.2),
+                      line=dict(color=theme.WARNING, dash="dash", width=1.2),
                       annotation_text="1.6s suspicious-duration reference",
-                      annotation_font=dict(size=9, color="#e6a33c"))
+                      annotation_font=dict(size=9, color=theme.WARNING))
     fig.update_layout(
-        template="plotly_dark", height=280, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        yaxis=dict(title="interaction duration (s)", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        yaxis=dict(title="interaction duration (s)", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -71,21 +71,21 @@ def _proximity_chart(case) -> go.Figure:
         if xcol and ycol:
             y = pd.to_numeric(df[ycol], errors="coerce")
             fig.add_trace(go.Scatter(
-                x=df[xcol], y=y, mode="lines", line=dict(color="#35c6e8", width=1.2),
+                x=df[xcol], y=y, mode="lines", line=dict(color=theme.ACCENT, width=1.2),
                 hovertemplate="frame %{x}<br>norm dist %{y:.3f}<extra></extra>",
             ))
-            fig.add_hline(y=0.12, line=dict(color="#e6a33c", dash="dash", width=1.1),
+            fig.add_hline(y=0.12, line=dict(color=theme.WARNING, dash="dash", width=1.1),
                           annotation_text="proximity threshold 0.12",
-                          annotation_font=dict(size=9, color="#e6a33c"))
+                          annotation_font=dict(size=9, color=theme.WARNING))
         else:
             fig.add_annotation(text=f"available columns: {', '.join(df.columns[:8])}",
                                showarrow=False, font=dict(color="#93a3b8", size=10))
     fig.update_layout(
-        template="plotly_dark", height=280, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        xaxis=dict(title="frame", gridcolor="rgba(255,255,255,0.05)"),
-        yaxis=dict(title="normalised distance", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        xaxis=dict(title="frame", gridcolor=theme.GRID),
+        yaxis=dict(title="normalised distance", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -256,9 +256,9 @@ def render(device) -> None:
     for i, (name, desc) in enumerate(METHOD_STEPS, 1):
         st.markdown(
             f'<div style="display:flex;gap:.7rem;margin-bottom:.45rem">'
-            f'<div style="font-family:var(--mono);font-size:.7rem;color:var(--cyan-400);'
+            f'<div style="font-family:var(--mono);font-size:.7rem;color:var(--accent);'
             f'min-width:1.5rem">{i:02d}</div>'
-            f'<div><div style="font-size:.82rem;color:#e8eef6;font-weight:550">{ui.esc(name)}</div>'
+            f'<div><div style="font-size:.82rem;color:var(--text);font-weight:550">{ui.esc(name)}</div>'
             f'<div class="cva-tiny">{ui.esc(desc)}</div></div></div>',
             unsafe_allow_html=True,
         )

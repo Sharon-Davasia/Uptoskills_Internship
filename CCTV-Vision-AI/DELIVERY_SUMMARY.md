@@ -17,20 +17,22 @@ original repository content is untouched — verified in §9.
 | 1 | Executable application source | ✅ 49 Python files, 9 pages |
 | 2 | Verified checkpoint integration | ✅ **2 / 2 verified by execution** |
 | 3 | Working local inference pipelines | ✅ Module A and Module D |
-| 4 | Professional user interface | ✅ custom dark design system, no external assets |
+| 4 | Professional user interface | ✅ light design system, WCAG AA text contrast, no external assets |
 | 5 | Historical research modules | ✅ Module B and Module C, fully browsable |
 | 6 | Generated output videos and reports | ✅ plus a pre-generated backup set |
 | 7 | Original research files preserved | ✅ byte-identical, verified by hash |
 | 8 | Windows setup and launch scripts | ✅ `setup.bat`, `run.bat` (self-verifying) |
 | 9 | Tested dependency requirements | ✅ exact pins, dry-run resolved |
 | 10 | Model verification report | ✅ `MODEL_VERIFICATION.md` |
-| 11 | Application test report | ✅ `TEST_REPORT.md` — 130/130 passing |
-| 12 | Known limitations document | ✅ `KNOWN_LIMITATIONS.md` — 12 items |
+| 11 | Application test report | ✅ `TEST_REPORT.md` — 161/161 passing |
+| 12 | Known limitations document | ✅ `KNOWN_LIMITATIONS.md` — 14 items |
 | 13 | Demonstration guide | ✅ `DEMO_GUIDE.md` — 6-minute walkthrough |
 | 14 | Viva preparation reference | ✅ `docs/VIVA_REFERENCE.md` |
 | 15 | Pendrive-ready project folder | ✅ portable paths, verified by moving the tree |
 | 16 | Windows compatibility review | ✅ `WINDOWS_COMPATIBILITY.md` — per-package wheel + runtime status |
 | 17 | Relocation & offline evidence | ✅ `RELOCATION_AND_OFFLINE.md` |
+| 18 | Navigation correctness | ✅ Quick Launch fixed; all 4 buttons drive page + sidebar |
+| 19 | Light theme across all 9 pages | ✅ tokens, charts, native widgets |
 
 ---
 
@@ -81,7 +83,7 @@ All executed on real repository video, on CPU, on 2026-12-09.
 | Module D from the UI | 20 frames, 3 alerts, 8.7 fps |
 | Diagnostics self-test | 29 PASS / 2 environment facts / 0 defects |
 | End-to-end smoke test | **ALL CHECKS PASSED** |
-| Test suite | **130 / 130 passed** |
+| Test suite | **161 / 161 passed** |
 
 ---
 
@@ -183,7 +185,7 @@ streamlit run app.py
 .venv\Scripts\python.exe -m pytest tests\ -q
 ```
 
-Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `130 passed`.
+Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `161 passed`.
 
 ---
 
@@ -260,5 +262,5 @@ fully browsable archived demonstrations because their runtime weights are not
 available locally, and substituting other models would have misrepresented the work.
 The uncalibrated scoring mode, the missing raw footage, the validation/test AUC gap,
 the class imbalance and the untested Windows path are all disclosed in the interface
-and in seven accompanying reports. 130 tests pass against the real repository artifacts,
+and in seven accompanying reports. 161 tests pass against the real repository artifacts,
 no metric is fabricated anywhere, and the original repository is byte-for-byte intact.

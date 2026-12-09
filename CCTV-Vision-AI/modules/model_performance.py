@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config, ui
+from core import config, theme, ui
 from core.historical import (
     load_evidence_historical,
     load_zone_historical_report,
@@ -26,20 +26,20 @@ def _confusion_heatmap(cm: dict) -> go.Figure:
     z = [[tn, fp], [fn, tp]]
     text = [[f"TN<br>{tn}", f"FP<br>{fp}"], [f"FN<br>{fn}", f"TP<br>{tp}"]]
     fig = go.Figure(go.Heatmap(
-        z=z, text=text, texttemplate="%{text}", textfont=dict(size=14, color="#e8eef6"),
-        colorscale=[[0, "#101a26"], [0.5, "#12384a"], [1, "#1c94b3"]],
+        z=z, text=text, texttemplate="%{text}", textfont=dict(size=14, color=theme.TEXT),
+        colorscale=[[0, "#E8F0FB"], [0.5, "#7FA9DE"], [1, theme.ACCENT]],
         showscale=False, xgap=3, ygap=3,
         hovertemplate="%{text}<extra></extra>",
     ))
     fig.update_layout(
-        template="plotly_dark", height=300,
+        template="plotly_white", height=300,
         margin=dict(l=8, r=8, t=30, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor=theme.CARD, plot_bgcolor="rgba(0,0,0,0)",
         xaxis=dict(title="predicted", tickvals=[0, 1], ticktext=["Normal", "Theft"],
                    side="top", gridcolor="rgba(0,0,0,0)"),
         yaxis=dict(title="actual", tickvals=[0, 1], ticktext=["Normal", "Theft"],
                    autorange="reversed", gridcolor="rgba(0,0,0,0)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
     return fig
 
@@ -48,16 +48,16 @@ def _auc_comparison(auc_val, auc_test) -> go.Figure:
     fig = go.Figure(go.Bar(
         x=["Validation", "Test"],
         y=[auc_val, auc_test],
-        marker_color=["#35c6e8", "#e6a33c"],
+        marker_color=[theme.ACCENT, theme.WARNING],
         text=[f"{auc_val:.4f}" if auc_val is not None else "n/a",
               f"{auc_test:.4f}" if auc_test is not None else "n/a"],
         textposition="outside", width=0.45,
     ))
     fig.update_layout(
-        template="plotly_dark", height=250, margin=dict(l=8, r=8, t=14, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        yaxis=dict(range=[0, 1.05], title="ROC AUC", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=250, margin=dict(l=8, r=8, t=14, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        yaxis=dict(range=[0, 1.05], title="ROC AUC", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -65,8 +65,8 @@ def _auc_comparison(auc_val, auc_test) -> go.Figure:
 def _zone_score_chart(rows: list[dict]) -> go.Figure:
     df = pd.DataFrame(rows)
     fig = go.Figure()
-    for cat, colour in (("Snatching", "#e25555"), ("NonSnatching", "#4d8ef7"),
-                        ("Crowded", "#e6a33c")):
+    for cat, colour in (("Snatching", theme.ERROR), ("NonSnatching", theme.SERIES[1]),
+                        ("Crowded", theme.WARNING)):
         sub = df[df.get("category") == cat] if "category" in df.columns else df.iloc[0:0]
         if sub.empty:
             continue
@@ -75,10 +75,10 @@ def _zone_score_chart(rows: list[dict]) -> go.Figure:
             name=cat, marker_color=colour, boxpoints="all", jitter=0.4, pointpos=0,
         ))
     fig.update_layout(
-        template="plotly_dark", height=300, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        yaxis=dict(title="video_score (heuristic)", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=300, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        yaxis=dict(title="video_score (heuristic)", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -87,8 +87,8 @@ def _violation_chart(rows: list[dict]) -> go.Figure:
     df = pd.DataFrame(rows)
     fig = go.Figure()
     if "category" in df.columns:
-        for cat, colour in (("Snatching", "#e25555"), ("NonSnatching", "#4d8ef7"),
-                            ("Crowded", "#e6a33c")):
+        for cat, colour in (("Snatching", theme.ERROR), ("NonSnatching", theme.SERIES[1]),
+                            ("Crowded", theme.WARNING)):
             sub = df[df["category"] == cat]
             if sub.empty:
                 continue
@@ -98,12 +98,12 @@ def _violation_chart(rows: list[dict]) -> go.Figure:
                 name=cat, marker_color=colour,
             ))
     fig.update_layout(
-        template="plotly_dark", height=320, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        yaxis=dict(title="rule alerts per video", gridcolor="rgba(255,255,255,0.06)"),
+        template="plotly_white", height=320, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        yaxis=dict(title="rule alerts per video", gridcolor=theme.GRID),
         xaxis=dict(showticklabels=False, title="videos"),
         legend=dict(orientation="h", y=1.12, x=0, font=dict(size=10)),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
     return fig
 

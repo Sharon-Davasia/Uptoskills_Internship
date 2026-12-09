@@ -372,9 +372,9 @@ def render(device) -> None:
                         status, icon = "err", "FAIL"
                     st.markdown(
                         f'<div style="display:flex;gap:.6rem;align-items:flex-start;'
-                        f'padding:.32rem 0;border-bottom:1px solid var(--line-soft)">'
+                        f'padding:.32rem 0;border-bottom:1px solid var(--border-soft)">'
                         f'{ui.pill(icon, status)}'
-                        f'<div style="flex:1"><div style="font-size:.8rem;color:#e8eef6">'
+                        f'<div style="flex:1"><div style="font-size:.8rem;color:var(--text)">'
                         f'{ui.esc(r["name"])}</div>'
                         f'<div class="cva-tiny">{ui.esc(r["detail"])}</div></div></div>',
                         unsafe_allow_html=True,

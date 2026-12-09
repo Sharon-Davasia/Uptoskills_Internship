@@ -21,9 +21,67 @@ PAGES = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Navigation
+#
+# There is exactly ONE source of truth for the current page: session_state["page"].
+# The sidebar radio is a *view* of it, not a second copy.
+#
+# The previous implementation broke Quick Launch: a button set ["page"] and called
+# st.rerun(), but the radio widget still held its old value in ["nav_radio"], and on
+# the next render Streamlit replays that widget state and overwrote ["page"] again —
+# so the click was silently discarded and the user stayed on Overview.
+#
+# The fix is the pattern Streamlit recommends: every navigation uses a widget
+# callback (`on_click`/`on_change`), which Streamlit runs BEFORE the script is
+# re-executed. The callback updates both keys, so by the time the radio is
+# instantiated its value is already the requested page and it cannot fight back.
+# ---------------------------------------------------------------------------
+
+PAGE_NAMES = [name for name, _ in PAGES]
+
+
+def _normalise_page(page: str | None) -> str:
+    """Accept a page name or its label and return a known page name."""
+    if page in PAGE_NAMES:
+        return str(page)
+    for name, label in PAGES:
+        if page == label:
+            return name
+    return PAGE_NAMES[0]
+
+
+def navigate_to(page: str) -> None:
+    """Set the current page. Safe to call from any widget callback."""
+    target = _normalise_page(page)
+    st.session_state["page"] = target
+    # Keep the radio in sync so it renders as selected instead of snapping back.
+    st.session_state["nav_radio"] = target
+
+
+def nav_button(label: str, page: str, **kwargs) -> bool:
+    """A button that navigates through a callback.
+
+    Returns the button's own return value (True on the run where it was clicked),
+    but navigation has already happened by then, so callers should not also assign
+    session state — that is the bug this helper exists to prevent.
+    """
+    target = _normalise_page(page)
+    return st.button(label, on_click=navigate_to, args=(target,), **kwargs)
+
+
+def _on_nav_change() -> None:
+    """Radio callback: mirror the sidebar selection into ["page"]."""
+    chosen = st.session_state.get("nav_radio")
+    if chosen:
+        st.session_state["page"] = _normalise_page(chosen)
+
+
 def init_state() -> None:
     ss = st.session_state
     ss.setdefault("page", PAGES[0][0])
+    # Never let a stale widget value survive into a fresh session.
+    ss.setdefault("nav_radio", ss["page"])
     ss.setdefault("evidence_result", None)
     ss.setdefault("evidence_video_result", None)
     ss.setdefault("zone_result", None)
@@ -105,7 +163,7 @@ def header(current_page: str, probe_models: bool = False) -> None:
           <div class="cva-header-left">
             <div class="cva-brand-mark"><span>CVA</span></div>
             <div>
-              <div class="cva-header-title">{ui.esc(config.APP_NAME)} · <span style="color:#8adcf2">{ui.esc(current_page)}</span></div>
+              <div class="cva-header-title">{ui.esc(config.APP_NAME)} · <span class="cva-header-page">{ui.esc(current_page)}</span></div>
               <div class="cva-header-sub">{ui.esc(config.APP_SUBTITLE)}</div>
             </div>
           </div>
@@ -143,14 +201,21 @@ def sidebar() -> str:
         )
 
         labels = [p[0] for p in PAGES]
-        choice = st.radio(
+        # Reconcile the radio with the page BEFORE the widget is created. A
+        # navigation callback has already updated both keys; this only repairs a
+        # genuinely out-of-sync pair (e.g. a page restored from an old session).
+        page = _normalise_page(st.session_state.get("page", labels[0]))
+        if st.session_state.get("nav_radio") != page:
+            st.session_state["nav_radio"] = page
+
+        st.radio(
             "Navigation",
             labels,
-            index=labels.index(st.session_state.get("page", labels[0])),
+            index=labels.index(page),
             label_visibility="collapsed",
             key="nav_radio",
+            on_change=_on_nav_change,
         )
-        st.session_state["page"] = choice
 
         st.markdown("---")
         device = get_device_info()
@@ -179,4 +244,4 @@ def sidebar() -> str:
             f'No cloud · no telemetry</div>',
             unsafe_allow_html=True,
         )
-    return st.session_state["page"]
+    return _normalise_page(st.session_state.get("page"))

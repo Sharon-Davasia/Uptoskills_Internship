@@ -62,7 +62,7 @@ The earlier `>= 3.10` gate was wrong for this pin set and has been corrected.
 | pandas | 3.1.2 | `pandas-3.1.2-cp311-cp311-win_amd64.whl` | Tables and report parsing | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | imageio-ffmpeg | 0.8.2 | `imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl` | Bundled ffmpeg → H.264 output | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | lap | 0.5.14 | `lap-0.5.14-cp311-cp311-win_amd64.whl` | BoT-SORT association backend | **VERIFIED (Linux) / UNTESTED (Windows)** |
-| pytest | 9.2.0 | `pytest-9.2.0-py3-none-any.whl` (pure Python) | Ran 130 tests | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| pytest | 9.2.0 | `pytest-9.2.0-py3-none-any.whl` (pure Python) | Ran 161 tests | **VERIFIED (Linux) / UNTESTED (Windows)** |
 
 Every pin either ships a cp311 `win_amd64` wheel or is pure Python. There is **no
 package that requires a C compiler on Windows** among the direct pins.
@@ -128,7 +128,7 @@ setup.bat
 run.bat
 ```
 
-Expected: `READY` · `130 passed` · `ALL CHECKS PASSED` · app opens at
+Expected: `READY` · `161 passed` · `ALL CHECKS PASSED` · app opens at
 `http://127.0.0.1:8501`.
 
 ---

@@ -18,10 +18,11 @@ predictions.
 5. [Windows troubleshooting](#5-windows-troubleshooting)
 6. [Linux / macOS](#6-linux--macos)
 7. [What the application does](#7-what-the-application-does)
-8. [Honesty rules the app enforces](#8-honesty-rules-the-app-enforces)
-9. [Important limitations](#9-important-limitations)
-10. [Project layout](#10-project-layout)
-11. [Documentation index](#11-documentation-index)
+8. [Interface and navigation](#8-interface-and-navigation)
+9. [Honesty rules the app enforces](#9-honesty-rules-the-app-enforces)
+10. [Important limitations](#10-important-limitations)
+11. [Project layout](#11-project-layout)
+12. [Documentation index](#12-documentation-index)
 
 ---
 
@@ -204,7 +205,7 @@ Expected results:
 | `verify_environment.py` | `RESULT: READY` |
 | `inspect_checkpoints.py` | `Total : 2 / 2` |
 | `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
-| `pytest tests -q` | `130 passed` |
+| `pytest tests -q` | `161 passed` |
 
 ---
 
@@ -352,7 +353,47 @@ See `MODEL_VERIFICATION.md` for hashes, metadata and the exact commands used.
 
 ---
 
-## 8. Honesty rules the app enforces
+## 8. Interface and navigation
+
+### Light design system
+
+The interface is a light, document-like theme: white cards on an off-white page,
+one restrained blue accent, generous spacing and low-contrast shadows. Every colour
+is defined once in `core/theme.py` (charts) and `assets/styles.css` (chrome); there
+are no hardcoded dark surfaces left anywhere.
+
+| Token | Value | Role |
+|---|---|---|
+| Page | `#F7F9FC` | main background |
+| Card | `#FFFFFF` | panels, module cards, charts |
+| Surface | `#EEF3F8` | secondary fills, code chips, expanders |
+| Text | `#17263B` | primary text (14.5:1 on the page) |
+| Text (soft) | `#475569` | secondary text (7.2:1 on the page) |
+| Border | `#DCE3ED` | hairlines, card outlines |
+| Accent | `#2563B5` | the one accent colour |
+| Success / Warning / Error | `#167548` / `#9A5A0B` / `#B42332` | status only |
+
+All thirteen text pairings meet **WCAG AA (≥ 4.5:1)**, asserted by a test. Charts use
+`plotly_white` with explicit white plot surfaces, `#E8EDF5` gridlines and the same
+text tokens, so a chart cannot drift from the page it sits on. The sidebar and its
+collapse control stay visible and keyboard-reachable.
+
+### Navigation
+
+`st.session_state["page"]` is the single source of truth. The sidebar radio is a
+*view* of it. Every navigation — sidebar and Quick Launch alike — runs in a widget
+callback (`on_click` / `on_change`), which Streamlit executes **before** the next
+render, so it updates both `page` and `nav_radio` and no widget can overwrite the
+choice afterwards.
+
+> This replaced a real defect: Quick Launch used to assign `page` and call
+> `st.rerun()`, but the radio still held its old value and wrote it straight back, so
+> all four buttons silently returned you to Overview. `tests/test_ui_navigation.py`
+> drives all four buttons and fails against the previous implementation.
+
+---
+
+## 9. Honesty rules the app enforces
 
 These are implemented behaviours visible in the interface, not documentation claims.
 
@@ -373,12 +414,12 @@ These are implemented behaviours visible in the interface, not documentation cla
 - **Missing data is shown as missing.** NaN metrics display "not available".
 - **No network at inference.** All weights are local; System Diagnostics proves it by
   loading both checkpoints with outbound sockets blocked.
-- **Repository originals are untouched.** All 130 tests pass; `git status` shows only
+- **Repository originals are untouched.** All 161 tests pass; `git status` shows only
   the new `CCTV-Vision-AI/` directory.
 
 ---
 
-## 9. Important limitations
+## 10. Important limitations
 
 Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
 
@@ -391,25 +432,25 @@ Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
    (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
    misrepresent the original work.
 
-Additionally: this project has **never been executed on Windows**. All 130 tests and
+Additionally: this project has **never been executed on Windows**. All 161 tests and
 all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
 wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
 laptop before the examiners arrive.
 
 ---
 
-## 10. Project layout
+## 11. Project layout
 
 ```
 CCTV-Vision-AI/
 ├── app.py                     Streamlit entry point and router
 ├── requirements.txt           pinned, tested dependency set
 ├── setup.bat / run.bat        Windows setup and launcher
-├── .streamlit/config.toml     dark theme, 127.0.0.1 binding, upload limit
+├── .streamlit/config.toml     light theme, 127.0.0.1 binding, upload limit
 │
 ├── core/                      config, portable paths, device selection, video I/O,
-│                              UI kit, historical readers, registry, diagnostics,
-│                              offline guard
+│                              UI kit, design tokens + chart palette, navigation,
+│                              historical readers, registry, diagnostics, offline guard
 ├── inference/
 │   ├── evidence_capture/      architecture, loader, preprocessing,
 │   │                          calibration status, classifier, evidence generator
@@ -444,7 +485,7 @@ project has moved. See `RELOCATION_AND_OFFLINE.md`.
 
 ---
 
-## 11. Documentation index
+## 12. Documentation index
 
 | File | Contents |
 |---|---|

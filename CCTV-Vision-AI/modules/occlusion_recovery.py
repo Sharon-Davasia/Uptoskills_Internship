@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config, ui
+from core import config, theme, ui
 from core.historical import parse_occlusion_log
 
 ARCHITECTURE = [
@@ -27,7 +27,7 @@ ARCHITECTURE = [
                        "signature stable across long occlusions."),
 ]
 
-EVENT_COLOR = {"reattached": "#2fbf71", "lost": "#e6a33c", "new_id": "#4d8ef7", "other": "#6d7f95"}
+EVENT_COLOR = {"reattached": theme.SUCCESS, "lost": theme.WARNING, "new_id": theme.SERIES[1], "other": theme.SERIES[5]}
 
 
 def _event_timeline(events: list[dict], max_events: int = 800) -> go.Figure:
@@ -48,12 +48,12 @@ def _event_timeline(events: list[dict], max_events: int = 800) -> go.Figure:
                 hovertemplate="frame %{x}<br>global ID %{y}<br>%{text}<extra></extra>",
             ))
     fig.update_layout(
-        template="plotly_dark", height=320, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        xaxis=dict(title="frame", gridcolor="rgba(255,255,255,0.05)"),
-        yaxis=dict(title="global identity ID", gridcolor="rgba(255,255,255,0.06)"),
+        template="plotly_white", height=320, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        xaxis=dict(title="frame", gridcolor=theme.GRID),
+        yaxis=dict(title="global identity ID", gridcolor=theme.GRID),
         legend=dict(orientation="h", y=1.12, x=0, font=dict(size=10)),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
     return fig
 
@@ -62,13 +62,13 @@ def _event_histogram(events: list[dict], bins: int = 40) -> go.Figure:
     frames = [e["frame"] for e in events]
     fig = go.Figure()
     if frames:
-        fig.add_trace(go.Histogram(x=frames, nbinsx=bins, marker_color="#35c6e8", opacity=0.85))
+        fig.add_trace(go.Histogram(x=frames, nbinsx=bins, marker_color=theme.ACCENT, opacity=0.85))
     fig.update_layout(
-        template="plotly_dark", height=230, margin=dict(l=8, r=8, t=10, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        xaxis=dict(title="frame", gridcolor="rgba(255,255,255,0.05)"),
-        yaxis=dict(title="events", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=230, margin=dict(l=8, r=8, t=10, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        xaxis=dict(title="frame", gridcolor=theme.GRID),
+        yaxis=dict(title="events", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -200,9 +200,9 @@ def render(device) -> None:
     for i, (name, desc) in enumerate(ARCHITECTURE, 1):
         st.markdown(
             f'<div style="display:flex;gap:.7rem;margin-bottom:.5rem">'
-            f'<div style="font-family:var(--mono);font-size:.7rem;color:var(--cyan-400);'
+            f'<div style="font-family:var(--mono);font-size:.7rem;color:var(--accent);'
             f'min-width:1.5rem">{i:02d}</div>'
-            f'<div><div style="font-size:.82rem;color:#e8eef6;font-weight:550">{ui.esc(name)}</div>'
+            f'<div><div style="font-size:.82rem;color:var(--text);font-weight:550">{ui.esc(name)}</div>'
             f'<div class="cva-tiny">{ui.esc(desc)}</div></div></div>',
             unsafe_allow_html=True,
         )

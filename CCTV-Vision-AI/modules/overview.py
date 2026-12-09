@@ -11,57 +11,75 @@ from core.historical import (
     parse_occlusion_log,
 )
 from core.model_registry import load_registry
-from core.state import ensure_models
+from core.state import ensure_models, nav_button
 
+# Execution mode is a property of the MODULE, not of a runtime probe.
+# Modules B and C are archived research: their original pipelines need weights
+# downloaded at run time (yolov8n.pt, COCO YOLO) plus torchreid, none of which
+# ship locally. They are browsable historical demonstrations and must never be
+# badged "Live", whatever the state of the other checkpoints.
 MODULES = [
     {
         "id": "A",
         "name": "Immediate Evidence Capture",
         "desc": "EfficientNet-B0 binary frame classifier that streams a video and "
                 "extracts suspected-incident evidence packages the moment a trigger fires.",
-        "live": True,
-        "detail": "Live inference · EvidenceModelV8",
+        "mode": "live",
+        "detail": "EvidenceModelV8 · runs inference on upload",
+        "page": "Immediate Evidence Capture",
     },
     {
         "id": "D",
         "name": "Zone Violation Detection",
         "desc": "Trained YOLO person detector plus persistent tracking, fixed ROI zones "
                 "and temporal interaction rules for suspected snatch/grab alerts.",
-        "live": True,
-        "detail": "Live inference · YOLO person detector",
+        "mode": "live",
+        "detail": "YOLO person detector · runs inference on upload",
+        "page": "Zone Violation Detection",
     },
     {
         "id": "B",
         "name": "Interaction Duration Analysis",
         "desc": "Victim–attacker proximity and interaction-duration analysis with "
                 "event segmentation and heuristic suspicion scoring.",
-        "live": False,
-        "detail": "Historical demonstration",
+        "mode": "historical",
+        "detail": "Archived runs from the original pipeline",
+        "page": "Interaction Duration Analysis",
     },
     {
         "id": "C",
         "name": "Occlusion Recovery",
         "desc": "Appearance-embedding identity re-attachment across occlusions using "
                 "OSNet/ResNet features, Kalman filtering and a feature bank.",
-        "live": False,
-        "detail": "Historical demonstration",
+        "mode": "historical",
+        "detail": "Archived tracking output and recovery log",
+        "page": "Occlusion Recovery",
     },
 ]
 
 
-def _module_card(m: dict, ok: bool) -> str:
-    badge = ui.pill("Live" if ok else "Unavailable", "ok" if ok else "err")
+def _module_badge(m: dict, verified: bool) -> str:
+    """Badge text reflects the module's real execution mode.
+
+    Live modules report their actual verification result; historical modules
+    always say Historical, because that is what they are.
+    """
+    if m["mode"] == "historical":
+        return ui.pill("Historical", "warn")
+    return ui.pill("Live", "ok") if verified else ui.pill("Unavailable", "err")
+
+
+def _module_card(m: dict, verified: bool) -> str:
     return f"""
     <div class="cva-module">
       <div class="cva-module-top">
         <div class="cva-module-id">MODULE {ui.esc(m['id'])}</div>
-        {badge}
+        {_module_badge(m, verified)}
       </div>
       <div class="cva-module-name">{ui.esc(m['name'])}</div>
       <p class="cva-module-desc">{ui.esc(m['desc'])}</p>
       <div class="cva-module-foot">
         <span>{ui.esc(m['detail'])}</span>
-        <span style="font-family:var(--mono);font-size:.68rem">{"PATH" if ok else "N/A"}</span>
       </div>
     </div>
     """
@@ -102,17 +120,14 @@ def render(device) -> None:
     # ---------------- hero ----------------
     st.markdown(
         """
-        <div style="background:linear-gradient(135deg,rgba(18,56,74,.55),rgba(13,20,32,.9));
-                    border:1px solid var(--line);border-radius:14px;padding:1.35rem 1.5rem;
-                    box-shadow:var(--shadow-1);margin-bottom:1rem">
-          <div style="font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;
-                      color:var(--cyan-400);text-transform:uppercase;margin-bottom:.45rem">
+        <div class="cva-hero">
+          <div class="cva-hero-eyebrow">
             Industrial Training Research · Integrated Demonstration
           </div>
-          <div style="font-size:1.62rem;font-weight:650;letter-spacing:-.025em;color:#eef5fd;line-height:1.2">
+          <div class="cva-hero-title">
             Intelligent Surveillance &amp; Incident Analysis System
           </div>
-          <div style="font-size:.855rem;color:var(--text-300);line-height:1.65;margin-top:.55rem;max-width:96ch">
+          <div class="cva-hero-body">
             A single local application that runs the four research modules built during the
             Uptoskills deep-learning internship. Trained checkpoints are loaded from the
             original repository and executed here — no retraining, no substituted models,
@@ -155,33 +170,35 @@ def render(device) -> None:
     # ---------------- module cards ----------------
     ui.section("Research Modules", "Four trained-model tasks recovered from the internship notebooks")
     cols = st.columns(2, gap="medium")
-    live_map = {"A": bool(ev_ok), "D": bool(zone_ok), "B": True, "C": True}
+    verified_map = {"A": bool(ev_ok), "D": bool(zone_ok)}
     for i, m in enumerate(MODULES):
         with cols[i % 2]:
-            st.markdown(_module_card(m, live_map.get(m["id"], False)), unsafe_allow_html=True)
+            st.markdown(
+                _module_card(m, verified_map.get(m["id"], False)),
+                unsafe_allow_html=True,
+            )
             st.markdown('<div style="height:.6rem"></div>', unsafe_allow_html=True)
 
     # ---------------- quick launch ----------------
     ui.section("Quick Launch", "Jump straight into a working demonstration")
     q1, q2, q3, q4 = st.columns(4, gap="small")
+    # Navigation happens inside on_click callbacks, which Streamlit runs BEFORE
+    # the next render. Assigning session state here instead would race the
+    # sidebar radio and the click would be discarded.
     with q1:
-        if st.button("Evidence Capture", use_container_width=True,
-                     type="primary" if ev_ok else "secondary", disabled=not ev_ok):
-            st.session_state["page"] = "Immediate Evidence Capture"
-            st.rerun()
+        nav_button("Evidence Capture", "Immediate Evidence Capture",
+                   use_container_width=True, key="ql_evidence",
+                   type="primary" if ev_ok else "secondary", disabled=not ev_ok)
     with q2:
-        if st.button("Zone Violation", use_container_width=True,
-                     type="primary" if zone_ok else "secondary", disabled=not zone_ok):
-            st.session_state["page"] = "Zone Violation Detection"
-            st.rerun()
+        nav_button("Zone Violation", "Zone Violation Detection",
+                   use_container_width=True, key="ql_zone",
+                   type="primary" if zone_ok else "secondary", disabled=not zone_ok)
     with q3:
-        if st.button("Model Performance", use_container_width=True):
-            st.session_state["page"] = "Model Performance"
-            st.rerun()
+        nav_button("Model Performance", "Model Performance",
+                   use_container_width=True, key="ql_performance")
     with q4:
-        if st.button("Diagnostics", use_container_width=True):
-            st.session_state["page"] = "System Diagnostics"
-            st.rerun()
+        nav_button("Diagnostics", "System Diagnostics",
+                   use_container_width=True, key="ql_diagnostics")
 
     # ---------------- architecture ----------------
     ui.section("System Architecture", "What actually runs, layer by layer")
@@ -191,19 +208,19 @@ def render(device) -> None:
         ui.card_open("Inference stack", css="accent")
         ui.html_block(
             """
-            <div style="font-family:var(--mono);font-size:.745rem;line-height:1.85;color:var(--text-200)">
-              <div><span style="color:#8adcf2">INPUT</span> &nbsp;uploaded video → OpenCV decode</div>
-              <div style="color:var(--text-400)">│</div>
-              <div><span style="color:#8adcf2">MODULE A</span> &nbsp;224×224 ×3 TTA → EfficientNet-B0 → domain-conditional
+            <div style="font-family:var(--mono);font-size:.745rem;line-height:1.85;color:var(--text-soft)">
+              <div><span class="cva-code-accent">INPUT</span> &nbsp;uploaded video → OpenCV decode</div>
+              <div style="color:var(--text-mute)">│</div>
+              <div><span class="cva-code-accent">MODULE A</span> &nbsp;224×224 ×3 TTA → EfficientNet-B0 → domain-conditional
                    features → MLP head → P(theft)</div>
-              <div style="color:var(--text-400)">│</div>
-              <div><span style="color:var(--text-300)">·</span> trimmed mean + optical flow (80/20) + temporal vote + margin</div>
-              <div style="color:var(--text-400)">├─────────────────────────────────────┐</div>
-              <div><span style="color:#8adcf2">MODULE D</span> &nbsp;YOLO person boxes → BoT-SORT tracking → TrackInterpolator</div>
-              <div style="color:var(--text-400)">│</div>
-              <div><span style="color:var(--text-300)">·</span> zone assignment → pair proximity/motion rules → alert persistence</div>
-              <div style="color:var(--text-400)">│</div>
-              <div><span style="color:#8adcf2">OUTPUT</span> &nbsp;annotated MP4 (H.264) · evidence frames · CSV / JSON</div>
+              <div style="color:var(--text-mute)">│</div>
+              <div><span style="color:var(--text-soft)">·</span> trimmed mean + optical flow (80/20) + temporal vote + margin</div>
+              <div style="color:var(--text-mute)">├─────────────────────────────────────┐</div>
+              <div><span class="cva-code-accent">MODULE D</span> &nbsp;YOLO person boxes → BoT-SORT tracking → TrackInterpolator</div>
+              <div style="color:var(--text-mute)">│</div>
+              <div><span style="color:var(--text-soft)">·</span> zone assignment → pair proximity/motion rules → alert persistence</div>
+              <div style="color:var(--text-mute)">│</div>
+              <div><span class="cva-code-accent">OUTPUT</span> &nbsp;annotated MP4 (H.264) · evidence frames · CSV / JSON</div>
             </div>
             """
         )

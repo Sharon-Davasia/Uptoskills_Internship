@@ -22,11 +22,12 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_report_generation.py` | 27 | 27 | 0 | 0 |
 | `test_app_interaction.py` | 13 | 13 | 0 | 0 |
 | `test_portability.py` | 31 | 31 | 0 | 0 |
-| **Total** | **130** | **130** | **0** | **0** |
+| `test_ui_navigation.py` | 31 | 31 | 0 | 0 |
+| **Total** | **161** | **161** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-130 passed in 40.90s
+161 passed in 51.44s
 ```
 
 The 31 tests in `test_portability.py` were added in the final pass and cover what had
@@ -49,6 +50,10 @@ described in `RELOCATION_AND_OFFLINE.md`.
 | 8 | Calibration, CVSS-style "download" constructs and `AutoUpdate` were unverified claims | Static audit | `core/offline_guard.py`, 3 new diagnostics checks, checkpoint load with sockets blocked |
 | 9 | `setup.bat`'s `:try_python` used `%~1`, so `call :try_python py -3.11` dropped `-3.11` and probed the *default* interpreter — defeating the 3.11 gate | Argument-expansion review | `%*` throughout the subroutine, in both the probe and `set "PY_CMD=%*"`; regression test fails against the old form |
 | 10 | `verify_environment.py` printed `opencv-python-headless`, a build `requirements.txt` no longer installs | Code inspection | Label corrected to `opencv-python`; both names now pinned by a test |
+| 11 | **Quick Launch buttons did nothing.** The click set `page` then called `st.rerun()`, but `nav_radio` still held the old value and the next render wrote it back over `page` | Driving all four buttons under `AppTest`: the page stayed on Overview | Navigation moved into `on_click` callbacks that set both keys before the widgets render; 4 regression tests fail against the old code |
+| 12 | **Modules B and C badged "Live"** on Overview, keyed off the *other* modules' checkpoints | Markup inspection of the rendered cards | Badge now derives from the module's own mode: A/D Live-if-verified, B/C Historical |
+| 13 | **Evidence and Zone exports vanished** after the portability change: `output_dir`/`run_dir` are stored repository-relative, so `Path(...)` pointed at a doubled path | Clicking Run in both modes: zero download buttons, files present on disk | Readers resolve through `config.resolve_portable()` before touching the filesystem |
+| 14 | **Zone results page crashed** with `Invalid value ... 'color' property ... 'theme.BORDER'` — a theme token left inside a non-f string by the light-theme migration | Live run producing 32 alerts reached the timeline chart | Token corrected; a static AST test now rejects any `theme.*` inside a plain string |
 
 ### Defects found by testing, and fixed
 

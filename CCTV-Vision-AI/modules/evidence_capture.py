@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config, ui
+from core import config, theme, ui
 from core.paths import new_run_dir
 from core.state import ensure_models
 from core.video_utils import find_ffmpeg, probe_video
@@ -46,7 +46,7 @@ def _score_timeline_plot(frames: list[dict], threshold: float, margin: float) ->
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=t, y=s, mode="lines", name="frame score",
-        line=dict(color="#35c6e8", width=1.8),
+        line=dict(color=theme.ACCENT, width=1.8),
         hovertemplate="t=%{x:.2f}s<br>score=%{y:.3f}<extra></extra>",
     ))
     trig = [f for f in frames if f.get("trigger")]
@@ -54,22 +54,22 @@ def _score_timeline_plot(frames: list[dict], threshold: float, margin: float) ->
         fig.add_trace(go.Scatter(
             x=[f["source_time_sec"] for f in trig], y=[f["score"] for f in trig],
             mode="markers", name="trigger",
-            marker=dict(color="#e25555", size=9, symbol="diamond"),
+            marker=dict(color=theme.ERROR, size=9, symbol="diamond"),
         ))
-    fig.add_hline(y=threshold, line=dict(color="#e6a33c", width=1.4, dash="dash"),
+    fig.add_hline(y=threshold, line=dict(color=theme.WARNING, width=1.4, dash="dash"),
                   annotation_text=f"threshold {threshold:.2f}", annotation_position="right",
-                  annotation_font=dict(size=10, color="#e6a33c"))
-    fig.add_hline(y=min(1.0, threshold + margin), line=dict(color="#c23838", width=1, dash="dot"),
+                  annotation_font=dict(size=10, color=theme.WARNING))
+    fig.add_hline(y=min(1.0, threshold + margin), line=dict(color=theme.ERROR, width=1, dash="dot"),
                   annotation_text=f"+margin {threshold + margin:.2f}", annotation_position="right",
-                  annotation_font=dict(size=9, color="#c23838"))
+                  annotation_font=dict(size=9, color=theme.ERROR))
     fig.update_layout(
-        template="plotly_dark", height=290, margin=dict(l=8, r=8, t=10, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
+        template="plotly_white", height=290, margin=dict(l=8, r=8, t=10, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
         xaxis_title="source video time (s)", yaxis_title="P(theft) score",
-        yaxis=dict(range=[0, 1], gridcolor="rgba(255,255,255,0.06)"),
-        xaxis=dict(gridcolor="rgba(255,255,255,0.05)"),
+        yaxis=dict(range=[0, 1], gridcolor=theme.GRID),
+        xaxis=dict(gridcolor=theme.GRID),
         legend=dict(orientation="h", y=1.12, x=0, font=dict(size=10)),
-        font=dict(family="system-ui", color="#c3cfdd", size=11),
+        font=dict(family="system-ui", color=theme.TEXT_SOFT, size=11),
         showlegend=True,
     )
     return fig
@@ -81,23 +81,26 @@ def _video_level_chart(result) -> go.Figure:
         x=[d["cnn_score"], d["flow_score"], d["trim_score"]],
         y=["CNN trimmed", "Optical flow", "Fused (80/20)"],
         orientation="h",
-        marker_color=["#4d8ef7", "#35c6e8", "#2fbf71" if not d["predicted_theft"] else "#e25555"],
+        marker_color=[theme.SERIES[1], theme.ACCENT,
+                       theme.SUCCESS if not d["predicted_theft"] else theme.ERROR],
         text=[f"{v:.3f}" for v in (d["cnn_score"], d["flow_score"], d["trim_score"])],
         textposition="outside",
     ))
-    fig.add_vline(x=d["threshold"], line=dict(color="#e6a33c", dash="dash", width=1.4),
-                  annotation_text="thr", annotation_font=dict(size=9, color="#e6a33c"))
+    fig.add_vline(x=d["threshold"], line=dict(color=theme.WARNING, dash="dash", width=1.4),
+                  annotation_text="thr", annotation_font=dict(size=9, color=theme.WARNING))
     fig.update_layout(
-        template="plotly_dark", height=190, margin=dict(l=8, r=24, t=8, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        xaxis=dict(range=[0, 1], gridcolor="rgba(255,255,255,0.06)", title="score"),
-        font=dict(family="system-ui", color="#c3cfdd", size=11), showlegend=False,
+        template="plotly_white", height=190, margin=dict(l=8, r=24, t=8, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        xaxis=dict(range=[0, 1], gridcolor=theme.GRID, title="score"),
+        font=dict(family="system-ui", color=theme.TEXT_SOFT, size=11), showlegend=False,
     )
     return fig
 
 
 def _downloads(result) -> None:
-    run_dir = Path(result.output_dir)
+    # output_dir is stored repository-relative so a report survives relocation;
+    # resolve it back to a live path before touching the filesystem.
+    run_dir = config.resolve_portable(result.output_dir) or Path(result.output_dir)
     reports = run_dir / "reports"
     cols = st.columns(3, gap="small")
     with cols[0]:
@@ -365,20 +368,20 @@ def _render_video_result(res, cal) -> None:
         fig.add_trace(go.Scatter(
             x=[f["timestamp_sec"] for f in d["frame_scores"]],
             y=[f["model_score"] for f in d["frame_scores"]],
-            mode="markers+lines", line=dict(color="#35c6e8", width=1.6),
+            mode="markers+lines", line=dict(color=theme.ACCENT, width=1.6),
             marker=dict(size=6),
             hovertemplate="t=%{x:.2f}s<br>P(theft)=%{y:.3f}<extra></extra>",
             name="frame score",
         ))
-        fig.add_hline(y=res.threshold, line=dict(color="#e6a33c", dash="dash", width=1.4),
+        fig.add_hline(y=res.threshold, line=dict(color=theme.WARNING, dash="dash", width=1.4),
                       annotation_text=f"thr {res.threshold:.2f}",
-                      annotation_font=dict(size=9, color="#e6a33c"))
+                      annotation_font=dict(size=9, color=theme.WARNING))
         fig.update_layout(
-            template="plotly_dark", height=280, margin=dict(l=8, r=8, t=12, b=8),
-            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-            xaxis=dict(title="source time (s)", gridcolor="rgba(255,255,255,0.05)"),
-            yaxis=dict(title="P(theft)", range=[0, 1], gridcolor="rgba(255,255,255,0.06)"),
-            font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+            template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
+            paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+            xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
+            yaxis=dict(title="P(theft)", range=[0, 1], gridcolor=theme.GRID),
+            font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         ui.card_close()
@@ -452,7 +455,7 @@ def _render_evidence_result(res, cal) -> None:
             ("Source", f"{res.source_width}×{res.source_height} @ {res.source_fps:.2f} fps"),
             ("Calibration", res.calibration_mode),
             ("Encoder", "H.264 via ffmpeg" if find_ffmpeg() else "OpenCV mp4v fallback"),
-            ("Output", config.rel(Path(res.output_dir))),
+            ("Output", str(res.output_dir)),
         ])
         ui.card_close()
 

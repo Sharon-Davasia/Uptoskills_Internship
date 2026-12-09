@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from core import config
 from core.video_utils import (
     VideoWriterH264,
     find_ffmpeg,
@@ -105,7 +106,7 @@ def test_evidence_capture_writes_valid_outputs(evidence_model, sample_video,
 
     assert res.frames_processed == 40
     assert res.processing_seconds > 0
-    run_dir = Path(res.output_dir)
+    run_dir = config.resolve_portable(res.output_dir) or Path(res.output_dir)
 
     assert (run_dir / "reports" / "frame_scores.csv").exists()
     assert (run_dir / "reports" / "run_summary.json").exists()
@@ -214,7 +215,7 @@ def test_zone_pipeline_runs_and_exports(zone_model, sample_video, tmp_path):
     # always processed so the annotated output has a first frame to hold.
     assert res.frames_analysed == 7
     assert res.frame_stride == 2
-    run_dir = Path(res.run_dir)
+    run_dir = config.resolve_portable(res.run_dir) or Path(res.run_dir)
     assert (run_dir / "alerts.csv").exists()
     assert (run_dir / "grouped_incidents.csv").exists()
     assert (run_dir / "reports" / "run_summary.json").exists()

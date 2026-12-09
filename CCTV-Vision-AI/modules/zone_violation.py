@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import config, ui
+from core import config, theme, ui
 from core.historical import load_zone_historical_report
 from core.paths import new_run_dir
 from core.state import ensure_models
@@ -35,7 +35,7 @@ def _alert_timeline(res) -> go.Figure:
     if not res.alerts:
         fig.add_annotation(text="no alerts fired", showarrow=False,
                            font=dict(color="#93a3b8", size=12))
-    for trigger, colour in (("bike", "#e6a33c"), ("grab_run", "#e25555")):
+    for trigger, colour in (("bike", theme.WARNING), ("grab_run", theme.ERROR)):
         pts = [a for a in res.alerts if a["trigger"] == trigger]
         if pts:
             fig.add_trace(go.Scatter(
@@ -43,7 +43,7 @@ def _alert_timeline(res) -> go.Figure:
                 y=[a["confidence"] for a in pts],
                 mode="markers", name=trigger,
                 marker=dict(size=9, color=colour, symbol="diamond",
-                            line=dict(width=1, color="rgba(255,255,255,.35)")),
+                            line=dict(width=1, color=theme.BORDER)),
                 customdata=[[a["victim_id"], a["suspect_id"], a["distance_px"]] for a in pts],
                 hovertemplate=("t=%{x:.2f}s<br>conf=%{y:.2f}<br>"
                                "pair %{customdata[0]}→%{customdata[1]}<br>"
@@ -51,15 +51,15 @@ def _alert_timeline(res) -> go.Figure:
             ))
     for g in res.grouped_incidents:
         fig.add_vrect(x0=g["start_time_sec"], x1=g["end_time_sec"],
-                      fillcolor="rgba(226,85,85,0.10)", line_width=0)
+                      fillcolor="rgba(180,35,50,0.10)", line_width=0)
     fig.update_layout(
-        template="plotly_dark", height=280, margin=dict(l=8, r=8, t=12, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        xaxis=dict(title="source time (s)", gridcolor="rgba(255,255,255,0.05)"),
+        template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
         yaxis=dict(title="pair confidence", range=[0, 1.05],
-                   gridcolor="rgba(255,255,255,0.06)"),
+                   gridcolor=theme.GRID),
         legend=dict(orientation="h", y=1.14, x=0, font=dict(size=10)),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
     return fig
 
@@ -70,14 +70,14 @@ def _zone_occupancy_chart(res) -> go.Figure:
     vals = [z.get(k, 0) for k in labels]
     fig = go.Figure(go.Bar(
         x=labels, y=vals,
-        marker_color=["#2fbf71", "#4d8ef7", "#e25555", "#6d7f95"],
+        marker_color=[theme.SUCCESS, theme.SERIES[1], theme.ERROR, theme.SERIES[5]],
         text=vals, textposition="outside",
     ))
     fig.update_layout(
-        template="plotly_dark", height=230, margin=dict(l=8, r=8, t=10, b=8),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(13,20,32,0.6)",
-        yaxis=dict(title="track-frame assignments", gridcolor="rgba(255,255,255,0.06)"),
-        font=dict(family="system-ui", size=11, color="#c3cfdd"), showlegend=False,
+        template="plotly_white", height=230, margin=dict(l=8, r=8, t=10, b=8),
+        paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+        yaxis=dict(title="track-frame assignments", gridcolor=theme.GRID),
+        font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
 
@@ -389,7 +389,8 @@ def _render_result(res) -> None:
             st.write("No alerts were recorded.")
 
     ui.section("Exports")
-    run_dir = Path(res.run_dir)
+    # run_dir is stored repository-relative so reports survive relocation.
+    run_dir = config.resolve_portable(res.run_dir) or Path(res.run_dir)
     dcols = st.columns(3, gap="small")
     for col, (name, label) in zip(dcols, [
         ("alerts.csv", "Raw alerts CSV"),

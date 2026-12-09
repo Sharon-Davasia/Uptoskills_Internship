@@ -184,7 +184,7 @@ never be presented as a live run.
 - `.streamlit/config.toml` binds to `127.0.0.1` only
 - the OpenCV name printed by `verify_environment.py` matches `requirements.txt`
 
-Full suite: **130 passed**.
+Full suite: **161 passed**.
 
 ---
 

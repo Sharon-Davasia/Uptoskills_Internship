@@ -11,14 +11,12 @@ from inference.evidence_capture.preprocessing import describe_preprocessing
 
 def _pipeline_diagram() -> str:
     return """
-    <div style="font-family:var(--mono);font-size:.735rem;line-height:1.75;
-                background:rgba(13,20,32,.75);border:1px solid var(--line);
-                border-radius:10px;padding:.95rem 1.1rem;overflow-x:auto;white-space:pre;color:#c3cfdd">
-<span style="color:#8adcf2">SOURCE VIDEO</span>  ──▶  OpenCV VideoCapture (BGR)
+    <div class="cva-diagram">
+<span class="cva-code-accent">SOURCE VIDEO</span>  ──▶  OpenCV VideoCapture (BGR)
                     │
       ┌─────────────┴──────────────┐
       ▼                            ▼
-<span style="color:#8adcf2">MODULE A · classifier</span>            <span style="color:#8adcf2">MODULE D · detector</span>
+<span class="cva-code-accent">MODULE A · classifier</span>            <span class="cva-code-accent">MODULE D · detector</span>
 BGR → RGB → PIL              frame (≤1280px wide)
 resize 224×224               │
 ImageNet normalise           YOLO person boxes (cls 0)
@@ -33,7 +31,7 @@ P(theft) per frame           TrackInterpolator (gap ≤ 8)
 temporal vote (6-frame)      │
 + ensemble margin            alert persistence (60 frames)
 │                            │
-<span style="color:#2fbf71">▼</span>                            <span style="color:#2fbf71">▼</span>
+<span class="cva-code-ok">▼</span>                            <span class="cva-code-ok">▼</span>
 video verdict                annotated video + alert CSV/JSON
 │
 incident episodes ──▶ clip + key frames + evidence CSV/JSON
@@ -308,7 +306,7 @@ def render(device) -> None:
         for term, definition in terms:
             st.markdown(
                 f'<div style="margin-bottom:.75rem">'
-                f'<div style="font-size:.84rem;font-weight:600;color:#e8eef6">{ui.esc(term)}</div>'
+                f'<div style="font-size:.84rem;font-weight:600;color:var(--text)">{ui.esc(term)}</div>'
                 f'<div class="cva-tiny" style="margin-top:.15rem">{ui.esc(definition)}</div></div>',
                 unsafe_allow_html=True,
             )

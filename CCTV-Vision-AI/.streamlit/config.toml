@@ -1,9 +1,10 @@
 [theme]
-base = "dark"
-primaryColor = "#35c6e8"
-backgroundColor = "#070b12"
-secondaryBackgroundColor = "#111a27"
-textColor = "#e8eef6"
+base = "light"
+primaryColor = "#2563B5"
+backgroundColor = "#F7F9FC"
+secondaryBackgroundColor = "#EEF3F8"
+textColor = "#17263B"
+font = "sans serif"
 
 [server]
 headless = true

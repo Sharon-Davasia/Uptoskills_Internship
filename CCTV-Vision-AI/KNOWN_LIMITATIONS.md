@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 130 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 161 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
@@ -249,6 +249,26 @@ Diagnostics; the network-blocked check should still pass. Full method in
 
 ---
 
+## L15 — The light theme was verified by inspection, not in a real browser
+
+**Impact: low — cosmetic risk only.**
+
+No browser is available in the verification environment: Playwright fails to download
+Chromium (`ECONNRESET`) and no system browser is installed. The theme was therefore
+verified structurally rather than visually:
+
+* all 13 text colour pairings computed against WCAG AA (all pass, 4.97:1 worst case);
+* every CSS rule parsed for balanced braces and no dark background declaration;
+* the rendered page markup asserted for the correct badge classes, hero markup and the
+  absence of dark Plotly templates;
+* the live app was driven over HTTP through Streamlit's agent API, confirming the
+  sidebar and Quick Launch navigate correctly in the running server.
+
+What this cannot catch is purely visual: spacing, font rendering and shadow weight on
+a specific display. Open the app once on the audit laptop and glance at each page.
+
+---
+
 ## Summary for an examiner
 
 | Question | Honest answer |
@@ -261,4 +281,7 @@ Diagnostics; the network-blocked check should still pass. Full method in
 | Was Windows tested? | No — scripts are provided and self-verifying, but untested on Windows here |
 | Does it work offline? | Yes — 36/36 modules clean, checkpoint load with sockets blocked, 0 blocked calls |
 | Does it survive being moved to a pendrive? | Yes — paths stored repository-relative; verified by renaming the tree twice |
+| Do the Quick Launch buttons work? | Yes — callbacks set page *and* sidebar before render; all 4 verified live |
+| Is the light theme accessible? | Text yes — all 13 pairings meet WCAG AA; verified structurally, not in a browser |
+| Are Modules B and C shown as live? | No — badged Historical on Overview, as they are |
 | Is any historical number presented as live? | Never — LIVE and HISTORICAL are separated everywhere |
