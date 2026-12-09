@@ -1,0 +1,41 @@
+# ============================================================================
+# CCTV Vision AI — pinned dependencies
+#
+# Target: Python 3.11 on Windows (the audit machine) and Linux (the build machine).
+# Every version below was installed and imported together on Python 3.11.2,
+# Linux x86-64, on 2026-12-09. Windows wheel availability was checked against the
+# PyPI release metadata for each pin — see WINDOWS_COMPATIBILITY.md for the
+# per-package verified/untested breakdown.
+#
+# NOTE ON OPENCV
+#   This file uses the standard `opencv-python` build, NOT `opencv-python-headless`.
+#   `ultralytics` requires `opencv-python>=4.6.0` by name, so pinning only the
+#   headless variant makes pip install BOTH builds on a clean machine. On Windows
+#   that is wasteful and the two can shadow each other's cv2 module. One build,
+#   explicitly pinned, removes the ambiguity.
+# ============================================================================
+
+# --- deep learning ---
+torch==2.3.1
+torchvision==0.18.1
+ultralytics==8.4.53
+
+# --- computer vision / numerics ---
+numpy==2.4.6
+opencv-python==5.1.0.95
+pillow==13.0.0
+scikit-learn==1.9.1
+
+# --- application ---
+streamlit==1.68.0
+plotly==7.2.0
+pandas==3.1.2
+
+# --- video encoding (bundles a static ffmpeg for H.264 output) ---
+imageio-ffmpeg==0.8.2
+
+# --- multi-object tracking backend used by Ultralytics BoT-SORT ---
+lap==0.5.14
+
+# --- tests ---
+pytest==9.2.0

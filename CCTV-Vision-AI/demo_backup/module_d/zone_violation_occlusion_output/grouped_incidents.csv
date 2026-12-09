@@ -1,0 +1,2 @@
+incident_id,start_frame,end_frame,start_time_sec,end_time_sec,duration_sec,alert_frames,triggers,pairs,peak_confidence,zones
+1,10,38,0.333,1.267,0.93,6,bike|grab_run,1->4,1.0,EXIT

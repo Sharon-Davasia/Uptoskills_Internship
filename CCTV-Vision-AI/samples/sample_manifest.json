@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "note": "Inventory of demonstration media. Every file shipped with the original repository is an ANNOTATED OUTPUT of the original pipelines; none is raw source footage.",
+  "raw_inputs": {
+    "status": "MISSING",
+    "directory": "samples/raw/",
+    "blocker": "No unannotated video exists anywhere in the repository. All available clips already contain burned-in overlays produced by the original pipelines.",
+    "required": [
+      { "role": "suspected_incident", "used_by": ["A", "D"], "status": "awaiting_user_supply" },
+      { "role": "normal_activity", "used_by": ["A"], "status": "awaiting_user_supply" },
+      { "role": "multi_person_tracking", "used_by": ["D"], "status": "awaiting_user_supply" }
+    ]
+  },
+  "annotated_outputs": [
+    { "module": "A", "path": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Robbery020_-20260428T165355Z-3-001/Robbery020_/Robbery020_incident_clip.mp4", "size_mb": 16.5, "kind": "annotated_output", "origin": "V8 evidence capture" },
+    { "module": "A", "path": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/SN_68_-20260428T165401Z-3-001/SN_68_/SN_68_incident_clip.mp4", "size_mb": 1.9, "kind": "annotated_output", "origin": "V8 evidence capture" },
+    { "module": "A", "path": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Stealing101-20260428T165407Z-3-001/Stealing101/Stealing101_incident_clip.mp4", "size_mb": 9.8, "kind": "annotated_output", "origin": "V8 evidence capture" },
+    { "module": "B", "path": "TASK-2 T_ID26_Victim_Attacker_Interaction_Duration_Analysis/Burglary066/Burglary066_annotated.mp4", "size_mb": 5.3, "kind": "annotated_output", "origin": "Module B annotated output, 320x240" },
+    { "module": "B", "path": "TASK-2 T_ID26_Victim_Attacker_Interaction_Duration_Analysis/NS_26/NS_26_annotated.mp4", "size_mb": 57.6, "kind": "annotated_output", "origin": "Module B annotated output" },
+    { "module": "B", "path": "TASK-2 T_ID26_Victim_Attacker_Interaction_Duration_Analysis/SN_64/SN_64_annotated.mp4", "size_mb": 18.1, "kind": "annotated_output", "origin": "Module B annotated output, 3840x2160" },
+    { "module": "C", "path": "TASK-3 T_ID24_Occlusion_Recovery_&_Identity_Re-Attachment/output (9).mp4", "size_mb": 57.4, "kind": "annotated_output", "origin": "Module C annotated output, 1920x1080" }
+  ]
+}

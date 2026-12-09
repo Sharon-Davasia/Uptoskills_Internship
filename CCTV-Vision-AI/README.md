@@ -1,0 +1,468 @@
+# CCTV Vision AI
+
+**Intelligent Surveillance & Incident Analysis System**
+
+A local, offline-capable application that runs the four computer-vision research
+modules from an industrial training internship at **Uptoskills**, using the original
+trained checkpoints — with no retraining, no substituted models and no simulated
+predictions.
+
+---
+
+## Contents
+
+1. [Requirements](#1-requirements)
+2. [Windows installation — exact steps](#2-windows-installation--exact-steps)
+3. [Windows execution](#3-windows-execution)
+4. [Verifying the installation](#4-verifying-the-installation)
+5. [Windows troubleshooting](#5-windows-troubleshooting)
+6. [Linux / macOS](#6-linux--macos)
+7. [What the application does](#7-what-the-application-does)
+8. [Honesty rules the app enforces](#8-honesty-rules-the-app-enforces)
+9. [Important limitations](#9-important-limitations)
+10. [Project layout](#10-project-layout)
+11. [Documentation index](#11-documentation-index)
+
+---
+
+## 1. Requirements
+
+| Item | Requirement |
+|---|---|
+| Operating system | Windows 10 or Windows 11, 64-bit |
+| **Python** | **3.11 exactly** — see the warning below |
+| Disk space | ~8 GB free (the dependency install is ~6 GB) |
+| RAM | 4 GB minimum, 8 GB comfortable |
+| GPU | Optional. CUDA is used automatically when present; CPU always works |
+| Internet | **Required once**, during `setup.bat`. Not needed afterwards |
+| Administrator rights | **Not required** |
+
+> **Python 3.11 is mandatory, not a preference.**
+> Five pinned packages (numpy 2.4.6, pandas 3.1.2, scikit-learn 1.9.1, pillow 13.0.0,
+> streamlit 1.68.0) publish no Python 3.10 wheels. `setup.bat` checks this and stops
+> immediately with a clear message if the version is wrong.
+> Python 3.12+ is untested because torch 2.3.1 has no cp312 wheels.
+
+Download Python 3.11: <https://www.python.org/downloads/release/python-3119/>
+Choose **Windows installer (64-bit)** and tick **"Add python.exe to PATH"** during
+installation. Full per-package compatibility detail: `WINDOWS_COMPATIBILITY.md`.
+
+---
+
+## 2. Windows installation — exact steps
+
+### Step 1 — Put the project in the right place
+
+The application must stay **inside** the repository, because it reads the trained
+checkpoints from their original locations one level up. Do not copy
+`CCTV-Vision-AI/` out on its own.
+
+```
+Uptoskills_Internship\            <- repository root
+├── CCTV-Vision-AI\               <- the application (run the scripts from here)
+├── TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE\   <- holds best_model.pth
+├── TASK-2 T_ID26_Victim_Attacker_Interaction_Duration_Analysis\
+├── TASK-3 T_ID24_Occlusion_Recovery_&_Identity_Re-Attachment\
+└── New folder\                   <- holds best_model (2).pt
+```
+
+Keep the path short. Deep nesting can hit the Windows 260-character limit — prefer
+`D:\Uptoskills_Internship\` over a long OneDrive path, and avoid syncing this folder
+while it runs.
+
+### Step 2 — Confirm Python 3.11 is visible
+
+Open **Command Prompt** (not PowerShell) and run:
+
+```bat
+py -3.11 --version
+```
+
+Expected: `Python 3.11.x`. If this fails, try `python --version`. If that also fails,
+Python is not on PATH — reinstall it with "Add python.exe to PATH" ticked.
+
+### Step 3 — Run setup.bat
+
+```bat
+cd /d D:\Uptoskills_Internship\CCTV-Vision-AI
+setup.bat
+```
+
+You can also double-click `setup.bat` in Explorer. What it does, in order:
+
+| Step | Action |
+|---|---|
+| 1/6 | Verifies Python is present and **is 3.11** |
+| 2/6 | Creates `.venv\` inside `CCTV-Vision-AI\` |
+| 3/6 | Upgrades pip inside the venv |
+| 4/6 | Installs `requirements.txt` (the long step — often 5–15 minutes) |
+| 5/6 | Runs `scripts\verify_environment.py`: imports every package, loads **both** checkpoints, runs a forward pass on each, checks write access and the video encoder |
+| 6/6 | Prints **READY** or **NOT READY** with the exact failure |
+
+Do not close the window during step 4. A correct run ends with:
+
+```
+============================================================
+  READY
+
+  Start the application with:   run.bat
+  Then open:                    http://localhost:8501
+
+  This installation now works without internet access.
+============================================================
+```
+
+If it ends any other way, go to [Troubleshooting](#5-windows-troubleshooting).
+
+### Step 4 — Disconnect the internet (optional but recommended)
+
+After `setup.bat` completes, the application needs no network. Disabling Wi-Fi is the
+clearest possible demonstration that nothing is being fetched at run time.
+
+---
+
+## 3. Windows execution
+
+### Start the application
+
+```bat
+run.bat
+```
+
+Double-clicking it in Explorer works too.
+
+`run.bat`:
+
+1. Checks that `.venv\` and `app.py` exist, and warns if the original internship
+   folders are missing from the parent directory.
+2. **Finds a free port.** It never terminates any process. If 8501 is busy it uses the
+   next free port and tells you which.
+3. Prints whether CUDA was detected.
+4. Opens your browser at `http://127.0.0.1:<port>`.
+5. Runs the server **bound to 127.0.0.1 only** — not reachable from other machines.
+
+Expected output:
+
+```
+============================================================
+  CCTV Vision AI - Intelligent Surveillance & Incident Analysis
+============================================================
+[1/2] Looking for a free port starting at 8501 ...
+      Using port 8501.
+[2/2] Starting the server ...
+      Device: CPU (no CUDA device detected)
+
+  URL: http://127.0.0.1:8501
+  Bound to 127.0.0.1 only - not reachable from the network.
+  Close this window or press Ctrl+C to stop the server.
+```
+
+### Stop the application
+
+Press **Ctrl+C** in the console window, then close it. Nothing is left running.
+
+### What you should see
+
+The header shows four live status items:
+
+| Badge | Meaning |
+|---|---|
+| `Offline capable` | No network required |
+| `CPU · …` or `CUDA · …` | The device actually selected this session |
+| `Models 2/2 verified` | Both checkpoints loaded and executed |
+| `Uncalibrated mode` | Module A is thresholding raw scores (expected — see limitations) |
+
+If `Models` shows less than 2/2, the header is reporting a genuine load failure. Open
+**System Diagnostics → Self-test** to see which step failed.
+
+### Running a demonstration
+
+1. **Immediate Evidence Capture** → pick a video → **Run Analysis**.
+2. **Zone Violation Detection** → pick a video → **Run Detection**.
+3. `DEMO_GUIDE.md` contains the full 6-minute audit walkthrough.
+
+---
+
+## 4. Verifying the installation
+
+Run these from `CCTV-Vision-AI\` with the venv active, or prefix each with
+`.venv\Scripts\python.exe`.
+
+```bat
+.venv\Scripts\activate
+
+python scripts\verify_environment.py     :: packages, checkpoints, encoder, write access
+python scripts\inspect_checkpoints.py    :: hashes, metadata, strict load, forward pass
+python scripts\smoke_test.py             :: real inference end-to-end + artefact checks
+python -m pytest tests -q                :: the full regression suite
+```
+
+Expected results:
+
+| Command | Expected |
+|---|---|
+| `verify_environment.py` | `RESULT: READY` |
+| `inspect_checkpoints.py` | `Total : 2 / 2` |
+| `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
+| `pytest tests -q` | `99 passed` |
+
+---
+
+## 5. Windows troubleshooting
+
+### `setup.bat` stops at "Checking Python version"
+
+Python 3.11 is not on PATH, or a different version is taking priority.
+
+```bat
+py -3.11 --version
+where python
+```
+
+Install 3.11 from <https://www.python.org/downloads/release/python-3119/> with
+"Add python.exe to PATH" ticked, then open a **new** Command Prompt and rerun
+`setup.bat`. If another Python is first on PATH, using `py -3.11` avoids the conflict —
+`setup.bat` already prefers it.
+
+### `setup.bat` fails at "Installing dependencies"
+
+| Message / symptom | Cause | Fix |
+|---|---|---|
+| `Could not find a version that satisfies the requirement …` | No internet, or a proxy blocking pypi.org | Reconnect and rerun; the venv is reused so it resumes |
+| `No space left on device` / `[Errno 28]` | Under ~8 GB free | Free space, or move the project to another drive |
+| `Microsoft Visual C++ 14.0 is required` | pip tried to compile from source | Confirm you are on Python 3.11 — every pin is a prebuilt wheel there. On 3.12 this error is expected; use 3.11 |
+| Download stalls at 0% for minutes | Antivirus or corporate proxy scanning | Allow the project folder in Defender, or retry |
+| `ERROR: Cannot install … conflicting dependencies` | A previous partial install | Delete `.venv\` and rerun `setup.bat` |
+
+### `setup.bat` reaches step 5 and says NOT READY
+
+The verification output names the failing item.
+
+| Failing check | Meaning | Fix |
+|---|---|---|
+| `Module A checkpoint … FAILED` | `TASK-1 …\FULL_FILES\best_model.pth` not found | The app folder was moved out of the repository — restore the layout in §2 Step 1 |
+| `Module D checkpoint … FAILED` | `New folder\best_model (2).pt` not found | Same as above |
+| `torch not importable` | The venv install did not complete | Delete `.venv\`, rerun `setup.bat` |
+| `not writable` | The folder is read-only or on a locked drive | Move the project to a normal local folder (not a read-only USB or a synced OneDrive folder) |
+
+### `run.bat` says "The virtual environment is missing"
+
+`setup.bat` has not completed successfully. Run it first.
+
+### `run.bat` starts but the browser shows nothing
+
+1. Wait up to 20 seconds on first launch — Streamlit compiles the app.
+2. Check the console for the actual URL. If 8501 was busy, `run.bat` silently chose
+   another port and the browser was opened at the right one.
+3. Try the address manually: `http://127.0.0.1:8501`.
+4. If the console shows a Python traceback, the message names the module that failed.
+
+### Port 8501 is already in use
+
+Nothing to do. `run.bat` starts on the next free port and prints which one, without
+terminating the other program. To pin a different starting port, edit
+`set "FIRST_PORT=8501"` near the top of `run.bat`.
+
+### "Missing ScriptRunContext" or similar warnings in the console
+
+Harmless Streamlit notices. They do not affect inference or results.
+
+### Video will not play inline in the browser
+
+The app encodes H.264 through the bundled ffmpeg. If it reports the mp4v fallback, the
+browser cannot play it inline — use the download button and play the file locally.
+
+### Inference is slow
+
+Expected on CPU. Module D runs ~2 fps on a 2-core laptop at full resolution. Reduce it
+in the Zone page:
+
+- set **Processing width** to 640,
+- set **Frame stride** to 2 or 3 — but read the amber warning: striding changes the
+  temporal alert rules, not just speed.
+
+### A page shows a red error panel
+
+The panel names the exception and the app keeps running. Note the message, then run
+`scripts\verify_environment.py`. If it concerns a checkpoint, §2 Step 1 is the usual
+cause.
+
+### Windows Defender flags or slows something
+
+Add an exclusion for the project folder. Freshly created `.exe` and `.pyd` files inside
+a new venv are a common false-positive trigger.
+
+### Everything fails and you need to start over
+
+```bat
+rmdir /s /q .venv
+setup.bat
+```
+
+The venv is disposable; no trained model, report or output lives inside it. Run
+outputs are under `outputs\` and are not removed.
+
+---
+
+## 6. Linux / macOS
+
+```bash
+cd CCTV-Vision-AI
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/verify_environment.py
+streamlit run app.py
+```
+
+On a headless Linux server without a display, `opencv-python` needs system GL
+libraries (`apt install libgl1 libglib2.0-0`). This does not affect Windows.
+
+---
+
+## 7. What the application does
+
+| Module | Task | Mode | Status |
+|---|---|---|---|
+| **A** — Immediate Evidence Capture | EfficientNet-B0 binary frame classifier streaming a video and extracting evidence packages | **Live** | Verified |
+| **D** — Zone Violation Detection | Trained YOLO person detector + tracking + fixed ROI zones + temporal rules | **Live** | Verified |
+| **B** — Interaction Duration Analysis | Victim–attacker proximity and interaction-duration analysis | Historical | Archived outputs |
+| **C** — Occlusion Recovery | Appearance-embedding identity re-attachment across occlusions | Historical | Archived outputs |
+
+Both live checkpoints are verified by execution, not by filename:
+
+| Checkpoint | Architecture | Strict load | Forward pass |
+|---|---|---|---|
+| `FULL_FILES/best_model.pth` (19.85 MB) | `EvidenceModelV8` — EfficientNet-B0, 4,929,492 params | ✅ 380/380 tensors | ✅ `(2,2)` output, 75.8 ms |
+| `New folder/best_model (2).pt` (52.28 MB) | Ultralytics `DetectionModel` — 1 class `person`, 25,856,899 params | ✅ Ultralytics loader | ✅ executes |
+
+See `MODEL_VERIFICATION.md` for hashes, metadata and the exact commands used.
+
+### The nine pages
+
+1. **Overview** — status dashboard, module cards, real checkpoint counts
+2. **Immediate Evidence Capture** — upload, domain selection, inference, evidence gallery
+3. **Zone Violation Detection** — upload, config, annotated output, alert timeline
+4. **Interaction Duration Analysis** — archived cases, event tables, duration charts
+5. **Occlusion Recovery** — tracking video, parsed recovery log, architecture
+6. **Model Performance** — historical metrics read live from the repository reports
+7. **Evidence Explorer** — unified browser, LIVE vs HISTORICAL always separated
+8. **Technical Documentation** — architectures, preprocessing, provenance, glossary
+9. **System Diagnostics** — environment facts and an executable self-test
+
+---
+
+## 8. Honesty rules the app enforces
+
+These are implemented behaviours visible in the interface, not documentation claims.
+
+- **No fabricated outputs.** Every LIVE score, box and alert comes from a forward pass
+  executed in that run.
+- **No accuracy without ground truth.** The app computes no live accuracy, because it
+  has no labels for uploaded videos.
+- **LIVE vs HISTORICAL is never blurred.** Historical records carry an amber badge and
+  a banner; live records carry a green one.
+- **Calibration status is stated plainly.** Isotonic regressors were never saved, so
+  Module A runs uncalibrated and says so in the header, on the page, and in every
+  exported JSON.
+- **Neural vs heuristic is labelled.** Module D's network detects persons; the zone,
+  proximity and motion logic is hand-written.
+- **Stride changes semantics, not just speed.** Any frame stride above 1 displays a
+  warning that the temporal rules stretch, speed triggers compare longer intervals,
+  and alert counts stop being comparable with stride 1.
+- **Missing data is shown as missing.** NaN metrics display "not available".
+- **No network at inference.** All weights are local; System Diagnostics proves it by
+  loading both checkpoints with outbound sockets blocked.
+- **Repository originals are untouched.** All 99 tests pass; `git status` shows only
+  the new `CCTV-Vision-AI/` directory.
+
+---
+
+## 9. Important limitations
+
+Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
+
+1. **No raw footage is in the repository.** Every available clip is an annotated
+   output of the original pipelines, so new detections appear over existing overlays.
+   Supply clean clips in `samples/raw/` for a proper live demo.
+2. **Module A is uncalibrated.** The original per-domain isotonic regressors were not
+   serialised. Historical accuracy figures do not transfer to this build.
+3. **Modules B and C are not live.** They need weights downloaded at run time
+   (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
+   misrepresent the original work.
+
+Additionally: this project has **never been executed on Windows**. All 99 tests and
+all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
+wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
+laptop before the examiners arrive.
+
+---
+
+## 10. Project layout
+
+```
+CCTV-Vision-AI/
+├── app.py                     Streamlit entry point and router
+├── requirements.txt           pinned, tested dependency set
+├── setup.bat / run.bat        Windows setup and launcher
+├── .streamlit/config.toml     dark theme, 127.0.0.1 binding, upload limit
+│
+├── core/                      config, portable paths, device selection, video I/O,
+│                              UI kit, historical readers, registry, diagnostics,
+│                              offline guard
+├── inference/
+│   ├── evidence_capture/      architecture, loader, preprocessing,
+│   │                          calibration status, classifier, evidence generator
+│   └── zone_violation/        detector, tracker, zone manager, alert manager,
+│                              renderer, pipeline
+├── modules/                   the nine pages
+├── models/registry.json       machine-readable verification record
+│
+├── scripts/
+│   ├── inspect_checkpoints.py     hashes, metadata, load + forward pass
+│   ├── verify_environment.py      package/checkpoint/encoder readiness
+│   ├── smoke_test.py              end-to-end real inference + artefact checks
+│   ├── build_registry.py          regenerates models/registry.json
+│   └── make_demo_backup.py        pre-generates the fallback demonstration set
+│
+├── tests/                     99 pytest tests over real artefacts
+├── outputs/                   generated runs (evidence_capture/ + zone_violation/)
+├── samples/raw/               ← put clean demonstration clips here
+├── demo_backup/               pre-generated outputs for a fallback demo
+└── docs/VIVA_REFERENCE.md     examination answers
+```
+
+Original internship folders live **one level above** this directory and are read in
+place. Nothing is copied, moved or modified.
+
+### Moving the project
+
+The whole repository folder can be copied to another drive or a USB pendrive.
+All paths are derived from the application's own location, every path written into a
+report is stored repository-relative, and readers re-anchor old absolute paths if the
+project has moved. See `RELOCATION_AND_OFFLINE.md`.
+
+---
+
+## 11. Documentation index
+
+| File | Contents |
+|---|---|
+| `REPOSITORY_AUDIT.md` | Full inventory of the original work and how it was classified |
+| `MODEL_VERIFICATION.md` | Checkpoint hashes, metadata, strict-load and forward-pass evidence |
+| `WINDOWS_COMPATIBILITY.md` | Per-package Windows status: verified wheel vs verified runtime vs untested |
+| `RELOCATION_AND_OFFLINE.md` | Portability and the no-download guarantee, with how each was tested |
+| `TEST_REPORT.md` | All 99 test results, plus what could not be tested and why |
+| `KNOWN_LIMITATIONS.md` | Every limitation, with impact and mitigation |
+| `DEMO_GUIDE.md` | 6-minute audit walkthrough with likely viva questions |
+| `DELIVERY_SUMMARY.md` | Final development summary |
+| `docs/VIVA_REFERENCE.md` | Concise technical answers for the examination |
+
+---
+
+## Provenance
+
+The four modules, their architectures, training procedures and evaluation results are
+the internship work, originally developed in Kaggle notebooks. This application is a
+demonstration and analysis layer built afterwards to make that research executable and
+examinable on ordinary hardware, without internet access.

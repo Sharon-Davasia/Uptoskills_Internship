@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-12-09T13:55:08",
+  "device": "cpu",
+  "purpose": "Pre-generated fallback for the audit demonstration. These files were produced by real inference runs, but they are NOT live output. If shown during the audit they must be described as pre-generated.",
+  "warning": "NEVER present these as a live inference run.",
+  "artefacts": [
+    {
+      "module": "A",
+      "label": "evidence_capture_robbery020",
+      "source_video": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Robbery020_-20260428T165355Z-3-001/Robbery020_/Robbery020_incident_clip.mp4",
+      "frames_processed": 120,
+      "incidents": 1,
+      "threshold": 0.5,
+      "calibration_mode": "uncalibrated",
+      "dir": "CCTV-Vision-AI/demo_backup/module_a/evidence_capture_robbery020",
+      "files": [
+        "module_a/evidence_capture_robbery020/clips/incident_01.mp4",
+        "module_a/evidence_capture_robbery020/evidence_frames/incident_01_frame000001.jpg",
+        "module_a/evidence_capture_robbery020/evidence_frames/incident_01_frame000031.jpg",
+        "module_a/evidence_capture_robbery020/evidence_frames/incident_01_frame000061.jpg",
+        "module_a/evidence_capture_robbery020/evidence_frames/incident_01_frame000091.jpg",
+        "module_a/evidence_capture_robbery020/evidence_frames/incident_01_frame000120.jpg",
+        "module_a/evidence_capture_robbery020/reports/frame_scores.csv",
+        "module_a/evidence_capture_robbery020/reports/incident_01_evidence.csv",
+        "module_a/evidence_capture_robbery020/reports/incident_01_evidence.json",
+        "module_a/evidence_capture_robbery020/reports/run_summary.json"
+      ]
+    },
+    {
+      "module": "A",
+      "label": "evidence_capture_stealing101",
+      "source_video": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Stealing101-20260428T165407Z-3-001/Stealing101/Stealing101_incident_clip.mp4",
+      "frames_processed": 120,
+      "incidents": 1,
+      "threshold": 0.5,
+      "calibration_mode": "uncalibrated",
+      "dir": "CCTV-Vision-AI/demo_backup/module_a/evidence_capture_stealing101",
+      "files": [
+        "module_a/evidence_capture_stealing101/clips/incident_01.mp4",
+        "module_a/evidence_capture_stealing101/evidence_frames/incident_01_frame000001.jpg",
+        "module_a/evidence_capture_stealing101/evidence_frames/incident_01_frame000031.jpg",
+        "module_a/evidence_capture_stealing101/evidence_frames/incident_01_frame000061.jpg",
+        "module_a/evidence_capture_stealing101/evidence_frames/incident_01_frame000091.jpg",
+        "module_a/evidence_capture_stealing101/evidence_frames/incident_01_frame000120.jpg",
+        "module_a/evidence_capture_stealing101/reports/frame_scores.csv",
+        "module_a/evidence_capture_stealing101/reports/incident_01_evidence.csv",
+        "module_a/evidence_capture_stealing101/reports/incident_01_evidence.json",
+        "module_a/evidence_capture_stealing101/reports/run_summary.json"
+      ]
+    },
+    {
+      "module": "D",
+      "label": "zone_violation_occlusion_output",
+      "source_video": "TASK-3 T_ID24_Occlusion_Recovery_&_Identity_Re-Attachment/output (9).mp4",
+      "frames_processed": 120,
+      "frames_analysed": 61,
+      "frame_stride": 2,
+      "detections": 356,
+      "track_ids": 18,
+      "raw_alerts": 6,
+      "grouped_incidents": 1,
+      "annotated_video": "CCTV-Vision-AI/demo_backup/module_d/zone_violation_occlusion_output/annotated.mp4",
+      "dir": "CCTV-Vision-AI/demo_backup/module_d/zone_violation_occlusion_output"
+    }
+  ],
+  "still_count": 12
+}

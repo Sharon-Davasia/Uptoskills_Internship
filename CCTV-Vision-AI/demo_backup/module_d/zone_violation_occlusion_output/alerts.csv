@@ -1,0 +1,7 @@
+alert_index,frame,timestamp_sec,trigger,victim_id,suspect_id,zones,distance_px,zone_radius,approach_speed,confidence,max_speed_px,frames_in_zone,window_hits,rule
+1,10,0.333,bike,1,4,EXIT,45.4,46,5.95,1.0,12.04,6,6,"in-zone<=12 frames, speed>7, approach>1.5"
+2,18,0.6,bike,1,4,EXIT,44.2,69,10.9,0.7,12.04,1,7,"in-zone<=12 frames, speed>7, approach>1.5"
+3,22,0.733,bike,1,4,EXIT,34.1,61,11.94,0.75,21.21,3,9,"in-zone<=12 frames, speed>7, approach>1.5"
+4,30,1.0,grab_run,1,4,EXIT,60.0,59,4.0,0.73,15.03,0,11,"just exited zone, speed>12, 2<=window hits<=12"
+5,36,1.2,bike,1,4,EXIT,53.0,76,5.07,0.67,16.16,2,10,"in-zone<=12 frames, speed>7, approach>1.5"
+6,38,1.267,bike,1,4,EXIT,48.2,89,4.84,0.67,12.37,3,10,"in-zone<=12 frames, speed>7, approach>1.5"

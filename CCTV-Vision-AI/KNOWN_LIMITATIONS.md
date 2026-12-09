@@ -1,0 +1,230 @@
+# KNOWN LIMITATIONS
+
+Honest, complete list of what this application does not do, cannot reproduce, or
+cannot prove. Nothing here is a cosmetic caveat — each item is visible somewhere in
+the interface.
+
+---
+
+## L1 — Isotonic calibration is unrecoverable
+
+**Impact: high.**
+
+The original V8 pipeline fitted one `sklearn.isotonic.IsotonicRegression` per domain
+and then searched a per-domain threshold. The fitted regressors were created in memory
+during the Kaggle session and were never serialised into `best_model.pth`, which
+stores only `epoch`, `model_state_dict`, `val_acc` and `version`.
+
+A repository-wide search for `*isotonic*`, `*calib*`, `*calibrat*`, `*threshold*`,
+`*.pkl`, `*.joblib`, `*.pickle` returned **no fitted calibration object**. Only the
+resulting threshold numbers survive, in `accuracy_summary.json`.
+
+**Consequence:** the app runs **uncalibrated** — raw softmax compared against a
+provisional threshold of 0.50. The historical thresholds (0.50 / 0.44 / 0.38) are
+displayed as historical context only and are never applied to raw scores.
+
+**What this invalidates:** the historical accuracy figures (91.59% frame, 93.18%
+video) describe the calibrated pipeline. They do **not** describe this build. The UI
+states this on the Module A page, the Performance page and the header indicator.
+
+**What would fix it:** the original validation split plus the fitted regressors, or
+re-fitting on that split. Neither is available without the Kaggle datasets, and
+re-training or re-fitting was out of scope.
+
+---
+
+## L2 — No raw, unannotated source footage ships with the repository
+
+**Impact: high for demonstration quality, none for correctness.**
+
+Every video file in the repository is an **output** of the original pipelines, with
+overlays already burned in:
+
+| File | Origin |
+|---|---|
+| `Robbery020_incident_clip.mp4`, `SN_68_incident_clip.mp4`, `Stealing101_incident_clip.mp4` | V8 evidence capture output |
+| `Burglary066_annotated.mp4`, `NS_26_annotated.mp4`, `SN_64_annotated.mp4` | Module B annotated output |
+| `output (9).mp4` | Module C annotated output |
+
+A scan for clips without an annotation marker returned zero results.
+
+**Consequence:** running live inference on these files is genuine inference on
+genuine pixels, but new detections are drawn on top of the earlier run's overlays. The
+annotation in the output video is therefore a mix of old and new boxes, which is
+confusing to look at even though each is individually honest.
+
+**Mitigation in the app:** every repository clip is labelled as a historical annotated
+output wherever it appears. The generated output video is always presented next to the
+input so the difference is visible.
+
+**What the user must supply:** one clean incident clip, one clean normal-activity clip
+and one clean multi-person clip, placed in `CCTV-Vision-AI/samples/raw/`. The app will
+pick them up through the upload control with no code change.
+
+---
+
+## L3 — Modules B and C cannot run live
+
+**Impact: medium — reduces the demo from four live modules to two.**
+
+- **Module B** expects a generic `yolov8n.pt` COCO weight that the original script
+  downloaded at run time. No such weight ships with the repository.
+- **Module C** needs a run-time COCO YOLO weight plus `torchreid`/OSNet for appearance
+  embeddings. Neither is bundled.
+
+Substituting a different detector or embedder would not be the same experiment and
+would misrepresent the original work, so both modules are presented as complete
+archived demonstrations instead.
+
+**What is still fully available:** the annotated output videos, all event/frame CSVs,
+the metrics JSONs (honestly showing NaN where no ground truth existed), the timeline
+text and — for Module C — all 723 parsed log events with filtering, search and export.
+
+---
+
+## L4 — No ground truth for the historical Modules B and C
+
+**Impact: medium.**
+
+Every supervised metric in the archived Module B metrics files is `NaN`, because the
+original pipeline only computed precision/recall/F1 when a ground-truth CSV was
+supplied, and none was. Module C has no ground-truth identity file at all, so
+re-attachment precision and recall cannot be computed.
+
+**Consequence:** the app reports these as *not available*. It does not substitute zero
+and does not invent a score. Event counts and the raw logs are shown instead.
+
+---
+
+## L5 — Zone violation alerts are heuristics, not accuracy
+
+**Impact: high for interpretation.**
+
+The Module D network is a single-class person detector. Everything that looks like a
+"violation" comes from hand-written rules:
+
+- fixed proportional ROI bands (ENTRY / CENTER / EXIT) that overlap by design;
+- pairwise centre distance measured against `(box width / 2) × 1.5`;
+- two motion triggers with hardcoded pixel-speed thresholds;
+- a 60-frame alert-persistence window with EMA smoothing.
+
+None of this was trained, and none of it was validated against labelled crime events.
+The historical `accuracy_report.csv` shows alerts firing on NonSnatching and Crowded
+clips too — the interface states this explicitly rather than presenting alert counts
+as a detection rate.
+
+**Also:** the victim/suspect labels are simply the two positions in a detected pair.
+They are not identities and carry no evidential meaning. Tracker IDs are temporary
+within-video integers that reset every run.
+
+---
+
+## L6 — Domain selection is manual
+
+**Impact: medium.**
+
+The original `get_domain()` inferred the dataset from Kaggle path substrings. Uploaded
+files have no such path, so automatic inference is impossible. The user selects one of
+three domain embeddings explicitly, and the fallback for unknown footage is domain 0.
+The UI shows the selected domain in the run metadata and does **not** claim validated
+automatic domain recognition.
+
+---
+
+## L7 — Validation/test AUC gap and class imbalance in Module A
+
+**Impact: medium — a real property of the trained model.**
+
+From the original report: validation AUC **0.9757**, test AUC **0.76** — a gap of
+0.2177. The confusion matrix (TN 116, FP 64, FN 10, TP 690) gives precision 0.915,
+recall 0.986, but specificity only 0.644: the classifier is biased toward flagging
+normal activity as theft.
+
+Both facts are displayed prominently on the Model Performance page. Neither is
+smoothed over.
+
+---
+
+## L8 — Windows execution was not tested on the verification host
+
+**Impact: medium — affects confidence in delivery.**
+
+The build and all 86 tests ran on Linux. `setup.bat` and `run.bat` are written with
+quoted paths, error checks at every step and interactive pause points, but they were
+**not executed on Windows** during this build.
+
+**Residual risks:** Python launcher resolution (`py -3.11` vs `python`), antivirus
+interference with `pip install`, and path-length limits under deeply nested folders.
+
+**Mitigation:** `setup.bat` runs `scripts/verify_environment.py` and refuses to declare
+success unless both checkpoints load and execute. `run.bat` prints the environment
+verification commands on failure. Run `setup.bat` once before the audit and confirm it
+ends with `READY`.
+
+---
+
+## L9 — CUDA path not executed here
+
+**Impact: low.**
+
+The verification host has no GPU. Device selection is automatic and the CPU path is
+fully tested. The CUDA path uses the identical code with `device='cuda'`; fp16 is only
+enabled there. Force CPU on a GPU machine with `set CCTV_VISION_DEVICE=cpu` to compare.
+
+---
+
+## L10 — CPU performance is modest
+
+**Impact: medium for demo pacing.**
+
+On a 2-vCPU host:
+
+| Module | Speed | Notes |
+|---|---|---|
+| Module A, video-level (24 frames, 3× TTA) | ~2.6 s | Fine for a live demo |
+| Module A, full evidence capture | ~27 fps | Real time on this host |
+| Module D at 1280×720, stride 1 | ~2.0 fps | Slow for long clips |
+| Module D at 960×540, stride 2 | ~4.6 fps | Practical for demos |
+
+The UI exposes frame stride and processing width for Module D. Both are disclosed in
+the run notes and in the exported JSON, and the output video still contains every
+source frame at the source frame rate.
+
+---
+
+## L11 — Measured limitations of the generated media
+
+- Output video is H.264 / yuv420p / faststart **only when ffmpeg is available**
+  (`imageio-ffmpeg` ships one with the requirements). Otherwise OpenCV writes mp4v and
+  the run summary says so — the file may not play inline in a browser.
+- Frames are resized to an even width/height for `yuv420p` compatibility.
+- Module A evidence clips are resized to 640×480, matching the original capture loop,
+  so they are not the source resolution.
+- Module D output preserves the source frame rate but may be downscaled to the
+  configured processing width.
+
+---
+
+## L12 — Scope boundaries
+
+- **No retraining, fine-tuning or weight modification** of any original checkpoint.
+- **No cloud services, paid APIs, authentication, databases or deployment
+  infrastructure.**
+- **No original repository file is modified.** The application lives entirely in
+  `CCTV-Vision-AI/`; originals are referenced in place and never copied.
+- **No live accuracy is computed.** There is no ground truth for uploaded videos, so
+  the app reports scores and rule firings only.
+
+---
+
+## Summary for an examiner
+
+| Question | Honest answer |
+|---|---|
+| Are both checkpoints real and executed? | Yes — strict load plus forward pass, hashes recorded |
+| Is any result fabricated? | No — every LIVE number comes from inference just executed |
+| Is Module A calibrated? | No — the calibrators were never saved; documented and labelled |
+| Are B and C live? | No — missing runtime weights; archived demonstrations |
+| Is the demo footage raw? | No — all repository clips are annotated outputs; supply clean clips |
+| Was Windows tested? | No — scripts are provided and self-verifying, but untested on Windows here |
+| Is any historical number presented as live? | Never — LIVE and HISTORICAL are separated everywhere |
