@@ -24,7 +24,7 @@ original repository content is untouched — verified in §9.
 | 8 | Windows setup and launch scripts | ✅ `setup.bat`, `run.bat` (self-verifying) |
 | 9 | Tested dependency requirements | ✅ exact pins, dry-run resolved |
 | 10 | Model verification report | ✅ `MODEL_VERIFICATION.md` |
-| 11 | Application test report | ✅ `TEST_REPORT.md` — 128/128 passing |
+| 11 | Application test report | ✅ `TEST_REPORT.md` — 130/130 passing |
 | 12 | Known limitations document | ✅ `KNOWN_LIMITATIONS.md` — 12 items |
 | 13 | Demonstration guide | ✅ `DEMO_GUIDE.md` — 6-minute walkthrough |
 | 14 | Viva preparation reference | ✅ `docs/VIVA_REFERENCE.md` |
@@ -81,7 +81,7 @@ All executed on real repository video, on CPU, on 2026-12-09.
 | Module D from the UI | 20 frames, 3 alerts, 8.7 fps |
 | Diagnostics self-test | 29 PASS / 2 environment facts / 0 defects |
 | End-to-end smoke test | **ALL CHECKS PASSED** |
-| Test suite | **128 / 128 passed** |
+| Test suite | **130 / 130 passed** |
 
 ---
 
@@ -183,7 +183,7 @@ streamlit run app.py
 .venv\Scripts\python.exe -m pytest tests\ -q
 ```
 
-Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `128 passed`.
+Expected: `READY` · `Total: 2 / 2` · `ALL CHECKS PASSED` · `130 passed`.
 
 ---
 
@@ -260,5 +260,5 @@ fully browsable archived demonstrations because their runtime weights are not
 available locally, and substituting other models would have misrepresented the work.
 The uncalibrated scoring mode, the missing raw footage, the validation/test AUC gap,
 the class imbalance and the untested Windows path are all disclosed in the interface
-and in seven accompanying reports. 128 tests pass against the real repository artifacts,
+and in seven accompanying reports. 130 tests pass against the real repository artifacts,
 no metric is fabricated anywhere, and the original repository is byte-for-byte intact.

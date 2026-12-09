@@ -19,7 +19,7 @@ REQUIRED = [
     ("torch", "torch"),
     ("torchvision", "torchvision"),
     ("ultralytics", "ultralytics"),
-    ("cv2", "opencv-python-headless"),
+    ("cv2", "opencv-python"),
     ("numpy", "numpy"),
     ("pandas", "pandas"),
     ("PIL", "pillow"),

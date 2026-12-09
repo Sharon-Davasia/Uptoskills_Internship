@@ -170,7 +170,7 @@ never be presented as a live run.
 
 ### Locked in by tests
 
-`tests/test_portability.py` adds **26 tests**:
+`tests/test_portability.py` adds **31 tests**:
 
 - `portable()` emits relative POSIX paths; round-trips through `resolve_portable()`
 - dead absolute paths re-anchor; doubled prefixes and Windows separators resolve
@@ -178,10 +178,13 @@ never be presented as a live run.
 - every stored path in `demo_backup/` resolves to a file that exists
 - `IncidentRecord.to_dict()` serialises portably while the live object stays absolute
 - `setup.bat` and `run.bat` are pure ASCII
+- `setup.bat` preserves a full candidate such as `py -3.11` (`%*`, never `%~1`)
+- every `call :label` in both scripts has a matching `:label`
 - `run.bat` contains no `taskkill` and binds to `127.0.0.1` only
 - `.streamlit/config.toml` binds to `127.0.0.1` only
+- the OpenCV name printed by `verify_environment.py` matches `requirements.txt`
 
-Full suite: **128 passed**.
+Full suite: **130 passed**.
 
 ---
 

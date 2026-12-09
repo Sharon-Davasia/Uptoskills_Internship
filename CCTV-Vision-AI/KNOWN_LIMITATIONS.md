@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 128 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 130 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 

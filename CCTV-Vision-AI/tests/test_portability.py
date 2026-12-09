@@ -177,6 +177,45 @@ def test_setup_bat_requires_python_311():
     assert "sys.version_info[:2]==(3,11)" in script
 
 
+def test_setup_bat_preserves_full_python_candidate():
+    """The probe must keep every token of a candidate.
+
+    ``%~1`` expands to the FIRST argument only, so ``call :try_python py -3.11``
+    would drop ``-3.11`` and test the default interpreter instead of 3.11.
+    ``%*`` keeps the whole candidate in both the probe and the stored command.
+    """
+    import re
+
+    script = (config.APP_ROOT / "setup.bat").read_text()
+    body = re.search(r"(?ms)^:try_python$.*?^exit /b 0$", script)
+    assert body, "setup.bat has no :try_python subroutine"
+
+    # Only executable lines matter: REM comments legitimately describe the
+    # %~1 bug that this test exists to prevent from coming back.
+    executable = [
+        line for line in body.group(0).splitlines()
+        if not line.strip().upper().startswith(("REM", ":"))
+    ]
+    code = "\n".join(executable)
+
+    assert "%*" in code
+    assert "%~1" not in code, "%~1 would drop arguments such as -3.11"
+    # the candidate must be stored with all its arguments, not just the command
+    assert 'set "PY_CMD=%*"' in code
+    # and the version probe must actually reach the chosen interpreter
+    assert '%* -c "import sys;sys.exit' in code
+
+
+def test_opencv_label_matches_requirements():
+    """verify_environment must name the same OpenCV build requirements pins."""
+    requirements = (config.APP_ROOT / "requirements.txt").read_text()
+    verifier = (config.APP_ROOT / "scripts" / "verify_environment.py").read_text()
+
+    assert "opencv-python==" in requirements
+    assert '("cv2", "opencv-python"),' in verifier
+    assert "opencv-python-headless" not in verifier
+
+
 def test_streamlit_config_binds_localhost():
     cfg = (config.APP_ROOT / ".streamlit" / "config.toml").read_text()
     assert 'address = "127.0.0.1"' in cfg

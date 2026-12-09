@@ -21,19 +21,21 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_video_processing.py` | 18 | 18 | 0 | 0 |
 | `test_report_generation.py` | 27 | 27 | 0 | 0 |
 | `test_app_interaction.py` | 13 | 13 | 0 | 0 |
-| `test_portability.py` | 29 | 29 | 0 | 0 |
-| **Total** | **128** | **128** | **0** | **0** |
+| `test_portability.py` | 31 | 31 | 0 | 0 |
+| **Total** | **130** | **130** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-128 passed in 41.59s
+130 passed in 40.90s
 ```
 
-The 29 tests in `test_portability.py` were added in the final pass and cover what had
+The 31 tests in `test_portability.py` were added in the final pass and cover what had
 no coverage before: portable path storage, dead-absolute re-anchoring, the absence of
-`taskkill` from the launcher, a `127.0.0.1`-only bind, pure-ASCII batch files, and that
-every `call :label` in both scripts has a matching label. They are described in
-`RELOCATION_AND_OFFLINE.md`.
+`taskkill` from the launcher, a `127.0.0.1`-only bind, pure-ASCII batch files, that
+every `call :label` in both scripts has a matching label, that `setup.bat` preserves a
+full candidate such as `py -3.11` instead of truncating it to `py`, and that the
+OpenCV name printed by `verify_environment.py` matches `requirements.txt`. They are
+described in `RELOCATION_AND_OFFLINE.md`.
 
 ### Defects found in the final pass
 
@@ -45,6 +47,8 @@ every `call :label` in both scripts has a matching label. They are described in
 | 6 | `setup.bat` accepted Python ≥3.10, but numpy/pandas/pillow/scikit-learn/streamlit publish no 3.10 wheels | PyPI `requires_python` | Hard gate on 3.11, with an actionable message on 3.10 |
 | 7 | Frame stride silently changed the temporal alert rules while the UI described it as a speed setting only | Code review | `stride_semantics()` in the run summary plus an amber warning in the UI when stride > 1 |
 | 8 | Calibration, CVSS-style "download" constructs and `AutoUpdate` were unverified claims | Static audit | `core/offline_guard.py`, 3 new diagnostics checks, checkpoint load with sockets blocked |
+| 9 | `setup.bat`'s `:try_python` used `%~1`, so `call :try_python py -3.11` dropped `-3.11` and probed the *default* interpreter — defeating the 3.11 gate | Argument-expansion review | `%*` throughout the subroutine, in both the probe and `set "PY_CMD=%*"`; regression test fails against the old form |
+| 10 | `verify_environment.py` printed `opencv-python-headless`, a build `requirements.txt` no longer installs | Code inspection | Label corrected to `opencv-python`; both names now pinned by a test |
 
 ### Defects found by testing, and fixed
 

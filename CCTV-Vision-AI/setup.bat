@@ -156,15 +156,19 @@ exit /b 0
 
 
 REM ============================================================
-REM  :try_python  <candidate command>
-REM  Sets PY_CMD if <candidate> exists AND is exactly Python 3.11.
-REM  Returns silently otherwise so the caller can try the next one.
+REM  :try_python  [command and optional arguments]
+REM  Sets PY_CMD to the full candidate if it exists AND is exactly
+REM  Python 3.11. Returns silently otherwise so the caller can try
+REM  the next candidate.
 REM ============================================================
 :try_python
+REM  %* is the COMPLETE argument list, so a candidate such as "py -3.11" stays
+REM  intact. %~1 would keep only the first token and silently drop "-3.11",
+REM  which would test the default interpreter instead of 3.11.
 if defined PY_CMD exit /b 0
-%~1 -c "import sys" >nul 2>&1
+%* -c "import sys" >nul 2>&1
 if errorlevel 1 exit /b 0
-%~1 -c "import sys;sys.exit(0 if sys.version_info[:2]==(3,11) else 1)" >nul 2>&1
+%* -c "import sys;sys.exit(0 if sys.version_info[:2]==(3,11) else 1)" >nul 2>&1
 if errorlevel 1 exit /b 0
-set "PY_CMD=%~1"
+set "PY_CMD=%*"
 exit /b 0
