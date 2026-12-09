@@ -1,0 +1,723 @@
+frame=1: new global ID created global_id=1 tracker_id=1
+frame=1: new global ID created global_id=2 tracker_id=2
+frame=1: new global ID created global_id=3 tracker_id=3
+frame=1: new global ID created global_id=4 tracker_id=4
+frame=1: new global ID created global_id=5 tracker_id=5
+frame=1: new global ID created global_id=6 tracker_id=6
+frame=1: new global ID created global_id=7 tracker_id=7
+frame=1: new global ID created global_id=8 tracker_id=8
+frame=1: new global ID created global_id=9 tracker_id=9
+frame=1: new global ID created global_id=10 tracker_id=10
+frame=1: new global ID created global_id=11 tracker_id=11
+frame=1: new global ID created global_id=12 tracker_id=12
+frame=1: new global ID created global_id=13 tracker_id=13
+frame=1: new global ID created global_id=14 tracker_id=14
+frame=2: new global ID created global_id=15 tracker_id=15
+frame=2: new global ID created global_id=16 tracker_id=16
+frame=4: new global ID created global_id=17 tracker_id=17
+frame=5: track lost tracker_id=15 global_id=15
+frame=6: new global ID created global_id=18 tracker_id=18
+frame=12: track lost tracker_id=3 global_id=3
+frame=12: global ID reattached global_id=3 tracker_id=3
+frame=15: new global ID created global_id=19 tracker_id=19
+frame=17: track lost tracker_id=14 global_id=14
+frame=18: global ID reattached global_id=15 tracker_id=15
+frame=19: track lost tracker_id=6 global_id=6
+frame=19: track lost tracker_id=15 global_id=15
+frame=20: track lost tracker_id=19 global_id=19
+frame=22: global ID reattached global_id=6 tracker_id=6
+frame=23: track lost tracker_id=3 global_id=3
+frame=23: track lost tracker_id=16 global_id=16
+frame=23: global ID reattached global_id=3 tracker_id=3
+frame=24: track lost tracker_id=10 global_id=10
+frame=26: global ID reattached global_id=15 tracker_id=15
+frame=26: global ID reattached global_id=10 tracker_id=10
+frame=27: track lost tracker_id=10 global_id=10
+frame=27: global ID reattached global_id=19 tracker_id=19
+frame=29: global ID reattached global_id=10 tracker_id=10
+frame=30: track lost tracker_id=5 global_id=5
+frame=30: track lost tracker_id=10 global_id=10
+frame=30: track lost tracker_id=12 global_id=12
+frame=30: global ID reattached global_id=5 tracker_id=5
+frame=31: global ID reattached global_id=10 tracker_id=10
+frame=31: global ID reattached global_id=12 tracker_id=12
+frame=31: new global ID created global_id=20 tracker_id=20
+frame=32: track lost tracker_id=15 global_id=15
+frame=34: track lost tracker_id=8 global_id=8
+frame=36: track lost tracker_id=17 global_id=17
+frame=36: global ID reattached global_id=8 tracker_id=8
+frame=36: global ID reattached global_id=17 tracker_id=17
+frame=37: track lost tracker_id=3 global_id=3
+frame=37: track lost tracker_id=8 global_id=8
+frame=37: track lost tracker_id=19 global_id=19
+frame=38: track lost tracker_id=5 global_id=5
+frame=38: track lost tracker_id=12 global_id=12
+frame=38: global ID reattached global_id=3 tracker_id=3
+frame=38: global ID reattached global_id=8 tracker_id=8
+frame=39: track lost tracker_id=3 global_id=3
+frame=39: global ID reattached global_id=16 tracker_id=16
+frame=39: global ID reattached global_id=12 tracker_id=12
+frame=39: global ID reattached global_id=3 tracker_id=3
+frame=40: track lost tracker_id=16 global_id=16
+frame=41: new global ID created global_id=21 tracker_id=21
+frame=42: global ID reattached global_id=14 tracker_id=14
+frame=42: global ID reattached global_id=5 tracker_id=5
+frame=44: track lost tracker_id=3 global_id=3
+frame=44: track lost tracker_id=14 global_id=14
+frame=44: global ID reattached global_id=14 tracker_id=14
+frame=45: track lost tracker_id=11 global_id=11
+frame=45: global ID reattached global_id=11 tracker_id=11
+frame=46: track lost tracker_id=12 global_id=12
+frame=48: global ID reattached global_id=12 tracker_id=12
+frame=49: track lost tracker_id=11 global_id=11
+frame=49: track lost tracker_id=14 global_id=14
+frame=49: global ID reattached global_id=19 tracker_id=19
+frame=49: global ID reattached global_id=11 tracker_id=11
+frame=50: track lost tracker_id=5 global_id=5
+frame=51: global ID reattached global_id=14 tracker_id=14
+frame=51: global ID reattached global_id=5 tracker_id=5
+frame=52: track lost tracker_id=8 global_id=8
+frame=52: global ID reattached global_id=16 tracker_id=16
+frame=54: track lost tracker_id=5 global_id=5
+frame=54: track lost tracker_id=17 global_id=17
+frame=54: global ID reattached global_id=17 tracker_id=17
+frame=59: track lost tracker_id=6 global_id=6
+frame=59: global ID reattached global_id=6 tracker_id=6
+frame=60: global ID reattached global_id=8 tracker_id=8
+frame=61: track lost tracker_id=17 global_id=17
+frame=61: global ID reattached global_id=17 tracker_id=17
+frame=61: new global ID created global_id=22 tracker_id=22
+frame=62: track lost tracker_id=1 global_id=1
+frame=62: track lost tracker_id=21 global_id=21
+frame=62: global ID reattached global_id=5 tracker_id=5
+frame=63: global ID reattached global_id=1 tracker_id=1
+frame=64: track lost tracker_id=22 global_id=22
+frame=66: track lost tracker_id=8 global_id=8
+frame=66: track lost tracker_id=14 global_id=14
+frame=67: track lost tracker_id=16 global_id=16
+frame=67: global ID reattached global_id=21 tracker_id=21
+frame=68: track lost tracker_id=1 global_id=1
+frame=68: track lost tracker_id=10 global_id=10
+frame=69: track lost tracker_id=5 global_id=5
+frame=72: track lost tracker_id=21 global_id=21
+frame=72: global ID reattached global_id=22 tracker_id=22
+frame=72: global ID reattached global_id=21 tracker_id=21
+frame=73: track lost tracker_id=22 global_id=22
+frame=75: global ID reattached global_id=5 tracker_id=5
+frame=77: track lost tracker_id=6 global_id=6
+frame=78: track lost tracker_id=17 global_id=17
+frame=80: global ID reattached global_id=16 tracker_id=16
+frame=81: global ID reattached global_id=22 tracker_id=22
+frame=83: track lost tracker_id=22 global_id=22
+frame=84: track lost tracker_id=5 global_id=5
+frame=84: track lost tracker_id=19 global_id=19
+frame=85: global ID reattached global_id=22 tracker_id=22
+frame=86: track lost tracker_id=22 global_id=22
+frame=88: track lost tracker_id=21 global_id=21
+frame=89: global ID reattached global_id=6 tracker_id=6
+frame=90: global ID reattached global_id=21 tracker_id=21
+frame=91: global ID reattached global_id=10 tracker_id=10
+frame=91: global ID reattached global_id=19 tracker_id=19
+frame=93: track lost tracker_id=10 global_id=10
+frame=94: global ID reattached global_id=10 tracker_id=10
+frame=101: track lost tracker_id=10 global_id=10
+frame=109: global ID reattached global_id=8 tracker_id=8
+frame=109: global ID reattached global_id=5 tracker_id=5
+frame=109: global ID reattached global_id=10 tracker_id=10
+frame=111: track lost tracker_id=10 global_id=10
+frame=112: track lost tracker_id=16 global_id=16
+frame=113: track lost tracker_id=6 global_id=6
+frame=114: global ID reattached global_id=15 tracker_id=15
+frame=120: track lost tracker_id=13 global_id=13
+frame=124: track lost tracker_id=18 global_id=18
+frame=124: global ID reattached global_id=6 tracker_id=6
+frame=124: global ID reattached global_id=13 tracker_id=13
+frame=125: track lost tracker_id=20 global_id=20
+frame=125: global ID reattached global_id=20 tracker_id=20
+frame=127: track lost tracker_id=20 global_id=20
+frame=127: global ID reattached global_id=18 tracker_id=18
+frame=129: global ID reattached global_id=10 tracker_id=10
+frame=129: global ID reattached global_id=20 tracker_id=20
+frame=130: track lost tracker_id=5 global_id=5
+frame=130: track lost tracker_id=10 global_id=10
+frame=130: track lost tracker_id=18 global_id=18
+frame=130: track lost tracker_id=20 global_id=20
+frame=130: global ID reattached global_id=5 tracker_id=5
+frame=131: track lost tracker_id=13 global_id=13
+frame=131: global ID reattached global_id=10 tracker_id=10
+frame=131: global ID reattached global_id=20 tracker_id=20
+frame=132: track lost tracker_id=5 global_id=5
+frame=132: global ID reattached global_id=13 tracker_id=13
+frame=132: global ID reattached global_id=5 tracker_id=5
+frame=134: track lost tracker_id=5 global_id=5
+frame=134: track lost tracker_id=12 global_id=12
+frame=134: global ID reattached global_id=18 tracker_id=18
+frame=134: global ID reattached global_id=5 tracker_id=5
+frame=134: global ID reattached global_id=12 tracker_id=12
+frame=135: track lost tracker_id=6 global_id=6
+frame=135: global ID reattached global_id=6 tracker_id=6
+frame=136: new global ID created global_id=23 tracker_id=23
+frame=138: track lost tracker_id=10 global_id=10
+frame=138: global ID reattached global_id=17 tracker_id=17
+frame=143: track lost tracker_id=6 global_id=6
+frame=143: track lost tracker_id=13 global_id=13
+frame=143: global ID reattached global_id=10 tracker_id=10
+frame=144: track lost tracker_id=12 global_id=12
+frame=144: global ID reattached global_id=6 tracker_id=6
+frame=145: global ID reattached global_id=13 tracker_id=13
+frame=146: track lost tracker_id=17 global_id=17
+frame=147: global ID reattached global_id=22 tracker_id=22
+frame=148: track lost tracker_id=6 global_id=6
+frame=148: track lost tracker_id=22 global_id=22
+frame=149: global ID reattached global_id=6 tracker_id=6
+frame=150: global ID reattached global_id=22 tracker_id=22
+frame=151: track lost tracker_id=6 global_id=6
+frame=152: track lost tracker_id=18 global_id=18
+frame=152: global ID reattached global_id=12 tracker_id=12
+frame=153: global ID reattached global_id=16 tracker_id=16
+frame=153: global ID reattached global_id=17 tracker_id=17
+frame=155: track lost tracker_id=19 global_id=19
+frame=155: track lost tracker_id=22 global_id=22
+frame=156: track lost tracker_id=23 global_id=23
+frame=156: global ID reattached global_id=23 tracker_id=23
+frame=159: track lost tracker_id=15 global_id=15
+frame=160: global ID reattached global_id=1 tracker_id=1
+frame=161: track lost tracker_id=12 global_id=12
+frame=164: track lost tracker_id=9 global_id=9
+frame=164: global ID reattached global_id=22 tracker_id=22
+frame=166: track lost tracker_id=1 global_id=1
+frame=166: track lost tracker_id=20 global_id=20
+frame=168: track lost tracker_id=17 global_id=17
+frame=168: global ID reattached global_id=17 tracker_id=17
+frame=169: global ID reattached global_id=18 tracker_id=18
+frame=169: global ID reattached global_id=19 tracker_id=19
+frame=170: global ID reattached global_id=1 tracker_id=1
+frame=171: new global ID created global_id=24 tracker_id=24
+frame=174: track lost tracker_id=17 global_id=17
+frame=174: new global ID created global_id=25 tracker_id=25
+frame=175: track lost tracker_id=13 global_id=13
+frame=175: global ID reattached global_id=13 tracker_id=13
+frame=176: global ID reattached global_id=15 tracker_id=15
+frame=178: track lost tracker_id=16 global_id=16
+frame=178: track lost tracker_id=19 global_id=19
+frame=178: track lost tracker_id=24 global_id=24
+frame=179: track lost tracker_id=1 global_id=1
+frame=179: track lost tracker_id=18 global_id=18
+frame=180: track lost tracker_id=15 global_id=15
+frame=181: track lost tracker_id=13 global_id=13
+frame=189: track lost tracker_id=23 global_id=23
+frame=189: global ID reattached global_id=23 tracker_id=23
+frame=191: global ID reattached global_id=13 tracker_id=13
+frame=197: track lost tracker_id=7 global_id=7
+frame=197: global ID reattached global_id=7 tracker_id=7
+frame=203: global ID reattached global_id=24 tracker_id=24
+frame=206: track lost tracker_id=23 global_id=23
+frame=209: global ID reattached global_id=15 tracker_id=15
+frame=210: global ID reattached global_id=9 tracker_id=9
+frame=211: track lost tracker_id=24 global_id=24
+frame=211: global ID reattached global_id=12 tracker_id=12
+frame=212: track lost tracker_id=12 global_id=12
+frame=212: track lost tracker_id=13 global_id=13
+frame=213: track lost tracker_id=15 global_id=15
+frame=213: global ID reattached global_id=24 tracker_id=24
+frame=213: global ID reattached global_id=12 tracker_id=12
+frame=214: track lost tracker_id=12 global_id=12
+frame=215: track lost tracker_id=21 global_id=21
+frame=218: global ID reattached global_id=21 tracker_id=21
+frame=223: global ID reattached global_id=16 tracker_id=16
+frame=226: track lost tracker_id=21 global_id=21
+frame=227: track lost tracker_id=9 global_id=9
+frame=227: global ID reattached global_id=17 tracker_id=17
+frame=227: global ID reattached global_id=23 tracker_id=23
+frame=228: global ID reattached global_id=15 tracker_id=15
+frame=231: track lost tracker_id=7 global_id=7
+frame=231: new global ID created global_id=26 tracker_id=26
+frame=232: global ID reattached global_id=7 tracker_id=7
+frame=233: track lost tracker_id=7 global_id=7
+frame=233: global ID reattached global_id=13 tracker_id=13
+frame=234: track lost tracker_id=17 global_id=17
+frame=237: global ID reattached global_id=9 tracker_id=9
+frame=238: track lost tracker_id=15 global_id=15
+frame=238: global ID reattached global_id=6 tracker_id=6
+frame=239: global ID reattached global_id=15 tracker_id=15
+frame=240: track lost tracker_id=9 global_id=9
+frame=242: track lost tracker_id=23 global_id=23
+frame=242: global ID reattached global_id=9 tracker_id=9
+frame=244: track lost tracker_id=5 global_id=5
+frame=244: track lost tracker_id=9 global_id=9
+frame=244: global ID reattached global_id=23 tracker_id=23
+frame=244: global ID reattached global_id=5 tracker_id=5
+frame=249: track lost tracker_id=23 global_id=23
+frame=249: global ID reattached global_id=23 tracker_id=23
+frame=250: track lost tracker_id=23 global_id=23
+frame=250: global ID reattached global_id=1 tracker_id=1
+frame=250: global ID reattached global_id=9 tracker_id=9
+frame=250: global ID reattached global_id=23 tracker_id=23
+frame=251: track lost tracker_id=2 global_id=2
+frame=251: track lost tracker_id=5 global_id=5
+frame=252: track lost tracker_id=23 global_id=23
+frame=252: global ID reattached global_id=23 tracker_id=23
+frame=253: global ID reattached global_id=20 tracker_id=20
+frame=254: track lost tracker_id=23 global_id=23
+frame=255: track lost tracker_id=13 global_id=13
+frame=256: track lost tracker_id=24 global_id=24
+frame=256: global ID reattached global_id=19 tracker_id=19
+frame=256: global ID reattached global_id=23 tracker_id=23
+frame=257: track lost tracker_id=9 global_id=9
+frame=257: track lost tracker_id=16 global_id=16
+frame=258: global ID reattached global_id=7 tracker_id=7
+frame=260: track lost tracker_id=19 global_id=19
+frame=260: track lost tracker_id=22 global_id=22
+frame=261: track lost tracker_id=20 global_id=20
+frame=261: global ID reattached global_id=3 tracker_id=3
+frame=261: global ID reattached global_id=17 tracker_id=17
+frame=262: global ID reattached global_id=24 tracker_id=24
+frame=263: track lost tracker_id=8 global_id=8
+frame=263: global ID reattached global_id=20 tracker_id=20
+frame=264: track lost tracker_id=3 global_id=3
+frame=264: global ID reattached global_id=18 tracker_id=18
+frame=264: global ID reattached global_id=22 tracker_id=22
+frame=265: track lost tracker_id=18 global_id=18
+frame=265: track lost tracker_id=20 global_id=20
+frame=269: track lost tracker_id=24 global_id=24
+frame=269: global ID reattached global_id=8 tracker_id=8
+frame=272: track lost tracker_id=7 global_id=7
+frame=272: global ID reattached global_id=14 tracker_id=14
+frame=273: global ID reattached global_id=7 tracker_id=7
+frame=274: track lost tracker_id=1 global_id=1
+frame=274: track lost tracker_id=6 global_id=6
+frame=274: global ID reattached global_id=18 tracker_id=18
+frame=274: global ID reattached global_id=1 tracker_id=1
+frame=277: track lost tracker_id=15 global_id=15
+frame=278: global ID reattached global_id=16 tracker_id=16
+frame=278: global ID reattached global_id=6 tracker_id=6
+frame=279: track lost tracker_id=6 global_id=6
+frame=279: global ID reattached global_id=5 tracker_id=5
+frame=280: global ID reattached global_id=20 tracker_id=20
+frame=283: track lost tracker_id=7 global_id=7
+frame=283: global ID reattached global_id=9 tracker_id=9
+frame=283: global ID reattached global_id=19 tracker_id=19
+frame=284: track lost tracker_id=1 global_id=1
+frame=284: track lost tracker_id=9 global_id=9
+frame=284: track lost tracker_id=20 global_id=20
+frame=284: global ID reattached global_id=20 tracker_id=20
+frame=285: track lost tracker_id=5 global_id=5
+frame=285: global ID reattached global_id=15 tracker_id=15
+frame=285: global ID reattached global_id=7 tracker_id=7
+frame=287: global ID reattached global_id=3 tracker_id=3
+frame=287: global ID reattached global_id=5 tracker_id=5
+frame=288: track lost tracker_id=5 global_id=5
+frame=288: track lost tracker_id=19 global_id=19
+frame=288: global ID reattached global_id=5 tracker_id=5
+frame=289: track lost tracker_id=5 global_id=5
+frame=289: track lost tracker_id=17 global_id=17
+frame=289: global ID reattached global_id=5 tracker_id=5
+frame=290: global ID reattached global_id=21 tracker_id=21
+frame=290: global ID reattached global_id=1 tracker_id=1
+frame=292: global ID reattached global_id=19 tracker_id=19
+frame=297: track lost tracker_id=5 global_id=5
+frame=298: track lost tracker_id=11 global_id=11
+frame=298: global ID reattached global_id=11 tracker_id=11
+frame=299: global ID reattached global_id=5 tracker_id=5
+frame=299: new global ID created global_id=27 tracker_id=27
+frame=300: track lost tracker_id=18 global_id=18
+frame=301: track lost tracker_id=19 global_id=19
+frame=301: global ID reattached global_id=18 tracker_id=18
+frame=301: new global ID created global_id=28 tracker_id=28
+frame=302: track lost tracker_id=15 global_id=15
+frame=302: track lost tracker_id=22 global_id=22
+frame=302: global ID reattached global_id=19 tracker_id=19
+frame=302: new global ID created global_id=29 tracker_id=29
+frame=303: track lost tracker_id=14 global_id=14
+frame=303: track lost tracker_id=19 global_id=19
+frame=305: track lost tracker_id=29 global_id=29
+frame=305: global ID reattached global_id=29 tracker_id=29
+frame=307: global ID reattached global_id=19 tracker_id=19
+frame=309: track lost tracker_id=19 global_id=19
+frame=311: track lost tracker_id=7 global_id=7
+frame=312: track lost tracker_id=5 global_id=5
+frame=312: global ID reattached global_id=5 tracker_id=5
+frame=313: track lost tracker_id=5 global_id=5
+frame=313: global ID reattached global_id=5 tracker_id=5
+frame=315: track lost tracker_id=11 global_id=11
+frame=315: global ID reattached global_id=7 tracker_id=7
+frame=315: global ID reattached global_id=11 tracker_id=11
+frame=317: track lost tracker_id=3 global_id=3
+frame=318: track lost tracker_id=5 global_id=5
+frame=318: global ID reattached global_id=5 tracker_id=5
+frame=319: track lost tracker_id=1 global_id=1
+frame=319: track lost tracker_id=5 global_id=5
+frame=319: track lost tracker_id=18 global_id=18
+frame=319: global ID reattached global_id=1 tracker_id=1
+frame=319: global ID reattached global_id=5 tracker_id=5
+frame=320: global ID reattached global_id=12 tracker_id=12
+frame=321: track lost tracker_id=11 global_id=11
+frame=322: global ID reattached global_id=14 tracker_id=14
+frame=326: track lost tracker_id=23 global_id=23
+frame=327: global ID reattached global_id=9 tracker_id=9
+frame=327: global ID reattached global_id=23 tracker_id=23
+frame=329: track lost tracker_id=1 global_id=1
+frame=329: track lost tracker_id=25 global_id=25
+frame=329: global ID reattached global_id=17 tracker_id=17
+frame=330: track lost tracker_id=17 global_id=17
+frame=330: track lost tracker_id=23 global_id=23
+frame=330: global ID reattached global_id=17 tracker_id=17
+frame=330: global ID reattached global_id=23 tracker_id=23
+frame=331: track lost tracker_id=23 global_id=23
+frame=331: global ID reattached global_id=13 tracker_id=13
+frame=331: new global ID created global_id=30 tracker_id=30
+frame=332: track lost tracker_id=13 global_id=13
+frame=332: global ID reattached global_id=25 tracker_id=25
+frame=333: global ID reattached global_id=6 tracker_id=6
+frame=333: new global ID created global_id=31 tracker_id=31
+frame=339: global ID reattached global_id=15 tracker_id=15
+frame=339: global ID reattached global_id=19 tracker_id=19
+frame=340: track lost tracker_id=5 global_id=5
+frame=340: track lost tracker_id=19 global_id=19
+frame=345: track lost tracker_id=14 global_id=14
+frame=346: track lost tracker_id=6 global_id=6
+frame=347: track lost tracker_id=7 global_id=7
+frame=347: track lost tracker_id=8 global_id=8
+frame=347: global ID reattached global_id=6 tracker_id=6
+frame=348: track lost tracker_id=10 global_id=10
+frame=348: track lost tracker_id=15 global_id=15
+frame=348: global ID reattached global_id=7 tracker_id=7
+frame=350: track lost tracker_id=25 global_id=25
+frame=351: global ID reattached global_id=13 tracker_id=13
+frame=352: track lost tracker_id=21 global_id=21
+frame=354: track lost tracker_id=13 global_id=13
+frame=354: global ID reattached global_id=13 tracker_id=13
+frame=355: track lost tracker_id=17 global_id=17
+frame=360: track lost tracker_id=20 global_id=20
+frame=363: global ID reattached global_id=17 tracker_id=17
+frame=364: track lost tracker_id=7 global_id=7
+frame=364: track lost tracker_id=17 global_id=17
+frame=364: global ID reattached global_id=7 tracker_id=7
+frame=365: track lost tracker_id=13 global_id=13
+frame=365: global ID reattached global_id=8 tracker_id=8
+frame=368: global ID reattached global_id=15 tracker_id=15
+frame=369: track lost tracker_id=7 global_id=7
+frame=369: new global ID created global_id=32 tracker_id=32
+frame=370: global ID reattached global_id=21 tracker_id=21
+frame=372: track lost tracker_id=32 global_id=32
+frame=372: global ID reattached global_id=32 tracker_id=32
+frame=373: track lost tracker_id=32 global_id=32
+frame=373: track lost tracker_id=15 global_id=15
+frame=373: track lost tracker_id=30 global_id=30
+frame=373: global ID reattached global_id=30 tracker_id=30
+frame=374: track lost tracker_id=9 global_id=9
+frame=375: global ID reattached global_id=32 tracker_id=32
+frame=376: global ID reattached global_id=20 tracker_id=20
+frame=378: track lost tracker_id=31 global_id=31
+frame=378: global ID reattached global_id=10 tracker_id=10
+frame=378: global ID reattached global_id=31 tracker_id=31
+frame=380: track lost tracker_id=20 global_id=20
+frame=382: track lost tracker_id=8 global_id=8
+frame=382: global ID reattached global_id=13 tracker_id=13
+frame=383: global ID reattached global_id=17 tracker_id=17
+frame=384: global ID reattached global_id=20 tracker_id=20
+frame=386: track lost tracker_id=16 global_id=16
+frame=388: track lost tracker_id=17 global_id=17
+frame=388: track lost tracker_id=21 global_id=21
+frame=389: global ID reattached global_id=17 tracker_id=17
+frame=390: track lost tracker_id=30 global_id=30
+frame=390: global ID reattached global_id=30 tracker_id=30
+frame=391: track lost tracker_id=10 global_id=10
+frame=396: track lost tracker_id=20 global_id=20
+frame=401: track lost tracker_id=17 global_id=17
+frame=404: global ID reattached global_id=23 tracker_id=23
+frame=404: global ID reattached global_id=9 tracker_id=9
+frame=404: global ID reattached global_id=16 tracker_id=16
+frame=406: track lost tracker_id=16 global_id=16
+frame=406: global ID reattached global_id=3 tracker_id=3
+frame=406: global ID reattached global_id=16 tracker_id=16
+frame=407: track lost tracker_id=16 global_id=16
+frame=407: global ID reattached global_id=8 tracker_id=8
+frame=408: track lost tracker_id=3 global_id=3
+frame=408: track lost tracker_id=28 global_id=28
+frame=409: track lost tracker_id=23 global_id=23
+frame=409: global ID reattached global_id=16 tracker_id=16
+frame=410: track lost tracker_id=16 global_id=16
+frame=410: global ID reattached global_id=17 tracker_id=17
+frame=411: global ID reattached global_id=16 tracker_id=16
+frame=412: track lost tracker_id=12 global_id=12
+frame=413: track lost tracker_id=8 global_id=8
+frame=413: global ID reattached global_id=8 tracker_id=8
+frame=414: global ID reattached global_id=10 tracker_id=10
+frame=415: track lost tracker_id=8 global_id=8
+frame=416: global ID reattached global_id=15 tracker_id=15
+frame=417: track lost tracker_id=6 global_id=6
+frame=418: global ID reattached global_id=24 tracker_id=24
+frame=421: track lost tracker_id=10 global_id=10
+frame=421: global ID reattached global_id=2 tracker_id=2
+frame=423: global ID reattached global_id=1 tracker_id=1
+frame=426: track lost tracker_id=16 global_id=16
+frame=426: global ID reattached global_id=18 tracker_id=18
+frame=426: global ID reattached global_id=5 tracker_id=5
+frame=427: track lost tracker_id=5 global_id=5
+frame=427: global ID reattached global_id=5 tracker_id=5
+frame=428: track lost tracker_id=24 global_id=24
+frame=429: track lost tracker_id=9 global_id=9
+frame=430: global ID reattached global_id=6 tracker_id=6
+frame=431: track lost tracker_id=6 global_id=6
+frame=432: track lost tracker_id=1 global_id=1
+frame=432: track lost tracker_id=2 global_id=2
+frame=434: track lost tracker_id=32 global_id=32
+frame=434: global ID reattached global_id=14 tracker_id=14
+frame=434: global ID reattached global_id=32 tracker_id=32
+frame=435: global ID reattached global_id=8 tracker_id=8
+frame=436: track lost tracker_id=31 global_id=31
+frame=436: global ID reattached global_id=31 tracker_id=31
+frame=437: track lost tracker_id=8 global_id=8
+frame=437: track lost tracker_id=18 global_id=18
+frame=437: global ID reattached global_id=8 tracker_id=8
+frame=438: track lost tracker_id=14 global_id=14
+frame=438: track lost tracker_id=17 global_id=17
+frame=438: global ID reattached global_id=16 tracker_id=16
+frame=440: track lost tracker_id=4 global_id=4
+frame=441: track lost tracker_id=13 global_id=13
+frame=441: global ID reattached global_id=1 tracker_id=1
+frame=442: track lost tracker_id=26 global_id=26
+frame=442: global ID reattached global_id=21 tracker_id=21
+frame=443: global ID reattached global_id=18 tracker_id=18
+frame=444: track lost tracker_id=15 global_id=15
+frame=444: global ID reattached global_id=2 tracker_id=2
+frame=445: track lost tracker_id=18 global_id=18
+frame=445: global ID reattached global_id=18 tracker_id=18
+frame=446: global ID reattached global_id=12 tracker_id=12
+frame=447: track lost tracker_id=12 global_id=12
+frame=447: global ID reattached global_id=26 tracker_id=26
+frame=448: track lost tracker_id=26 global_id=26
+frame=448: track lost tracker_id=29 global_id=29
+frame=448: global ID reattached global_id=26 tracker_id=26
+frame=449: global ID reattached global_id=25 tracker_id=25
+frame=450: track lost tracker_id=31 global_id=31
+frame=450: global ID reattached global_id=20 tracker_id=20
+frame=450: global ID reattached global_id=28 tracker_id=28
+frame=450: global ID reattached global_id=23 tracker_id=23
+frame=451: track lost tracker_id=28 global_id=28
+frame=451: global ID reattached global_id=6 tracker_id=6
+frame=452: track lost tracker_id=23 global_id=23
+frame=452: track lost tracker_id=30 global_id=30
+frame=452: global ID reattached global_id=15 tracker_id=15
+frame=452: global ID reattached global_id=30 tracker_id=30
+frame=453: track lost tracker_id=30 global_id=30
+frame=453: global ID reattached global_id=13 tracker_id=13
+frame=454: track lost tracker_id=6 global_id=6
+frame=454: track lost tracker_id=13 global_id=13
+frame=454: track lost tracker_id=20 global_id=20
+frame=454: global ID reattached global_id=29 tracker_id=29
+frame=455: track lost tracker_id=32 global_id=32
+frame=455: global ID reattached global_id=10 tracker_id=10
+frame=455: global ID reattached global_id=6 tracker_id=6
+frame=455: global ID reattached global_id=32 tracker_id=32
+frame=456: track lost tracker_id=32 global_id=32
+frame=456: track lost tracker_id=6 global_id=6
+frame=456: track lost tracker_id=10 global_id=10
+frame=456: global ID reattached global_id=23 tracker_id=23
+frame=456: global ID reattached global_id=6 tracker_id=6
+frame=457: global ID reattached global_id=13 tracker_id=13
+frame=458: track lost tracker_id=13 global_id=13
+frame=458: track lost tracker_id=15 global_id=15
+frame=458: global ID reattached global_id=30 tracker_id=30
+frame=458: global ID reattached global_id=15 tracker_id=15
+frame=459: track lost tracker_id=15 global_id=15
+frame=459: track lost tracker_id=18 global_id=18
+frame=459: global ID reattached global_id=28 tracker_id=28
+frame=459: global ID reattached global_id=15 tracker_id=15
+frame=460: track lost tracker_id=6 global_id=6
+frame=460: track lost tracker_id=8 global_id=8
+frame=460: track lost tracker_id=21 global_id=21
+frame=460: track lost tracker_id=23 global_id=23
+frame=460: global ID reattached global_id=12 tracker_id=12
+frame=460: global ID reattached global_id=20 tracker_id=20
+frame=461: global ID reattached global_id=14 tracker_id=14
+frame=462: track lost tracker_id=28 global_id=28
+frame=462: global ID reattached global_id=32 tracker_id=32
+frame=463: global ID reattached global_id=21 tracker_id=21
+frame=465: global ID reattached global_id=28 tracker_id=28
+frame=466: track lost tracker_id=16 global_id=16
+frame=466: track lost tracker_id=21 global_id=21
+frame=466: global ID reattached global_id=21 tracker_id=21
+frame=467: track lost tracker_id=14 global_id=14
+frame=467: track lost tracker_id=21 global_id=21
+frame=467: global ID reattached global_id=24 tracker_id=24
+frame=467: global ID reattached global_id=8 tracker_id=8
+frame=467: global ID reattached global_id=21 tracker_id=21
+frame=468: track lost tracker_id=20 global_id=20
+frame=469: global ID reattached global_id=20 tracker_id=20
+frame=470: global ID reattached global_id=4 tracker_id=4
+frame=471: global ID reattached global_id=23 tracker_id=23
+frame=473: track lost tracker_id=32 global_id=32
+frame=473: global ID reattached global_id=32 tracker_id=32
+frame=474: track lost tracker_id=15 global_id=15
+frame=474: global ID reattached global_id=17 tracker_id=17
+frame=474: global ID reattached global_id=15 tracker_id=15
+frame=476: track lost tracker_id=8 global_id=8
+frame=476: track lost tracker_id=21 global_id=21
+frame=476: track lost tracker_id=24 global_id=24
+frame=476: global ID reattached global_id=31 tracker_id=31
+frame=477: track lost tracker_id=20 global_id=20
+frame=477: track lost tracker_id=23 global_id=23
+frame=477: global ID reattached global_id=6 tracker_id=6
+frame=477: global ID reattached global_id=21 tracker_id=21
+frame=477: global ID reattached global_id=20 tracker_id=20
+frame=480: track lost tracker_id=21 global_id=21
+frame=480: track lost tracker_id=25 global_id=25
+frame=480: global ID reattached global_id=24 tracker_id=24
+frame=480: global ID reattached global_id=21 tracker_id=21
+frame=480: global ID reattached global_id=25 tracker_id=25
+frame=481: track lost tracker_id=17 global_id=17
+frame=481: track lost tracker_id=25 global_id=25
+frame=483: track lost tracker_id=12 global_id=12
+frame=483: track lost tracker_id=24 global_id=24
+frame=483: global ID reattached global_id=13 tracker_id=13
+frame=483: global ID reattached global_id=16 tracker_id=16
+frame=483: global ID reattached global_id=14 tracker_id=14
+frame=483: global ID reattached global_id=25 tracker_id=25
+frame=483: global ID reattached global_id=12 tracker_id=12
+frame=484: global ID reattached global_id=24 tracker_id=24
+frame=485: global ID reattached global_id=23 tracker_id=23
+frame=486: track lost tracker_id=5 global_id=5
+frame=487: track lost tracker_id=15 global_id=15
+frame=487: track lost tracker_id=20 global_id=20
+frame=487: global ID reattached global_id=5 tracker_id=5
+frame=488: track lost tracker_id=5 global_id=5
+frame=488: track lost tracker_id=6 global_id=6
+frame=488: track lost tracker_id=21 global_id=21
+frame=488: track lost tracker_id=23 global_id=23
+frame=488: global ID reattached global_id=5 tracker_id=5
+frame=488: global ID reattached global_id=21 tracker_id=21
+frame=489: track lost tracker_id=5 global_id=5
+frame=489: track lost tracker_id=25 global_id=25
+frame=489: global ID reattached global_id=25 tracker_id=25
+frame=490: global ID reattached global_id=15 tracker_id=15
+frame=490: global ID reattached global_id=23 tracker_id=23
+frame=491: track lost tracker_id=16 global_id=16
+frame=491: global ID reattached global_id=10 tracker_id=10
+frame=491: global ID reattached global_id=6 tracker_id=6
+frame=491: global ID reattached global_id=16 tracker_id=16
+frame=492: track lost tracker_id=6 global_id=6
+frame=492: track lost tracker_id=14 global_id=14
+frame=493: track lost tracker_id=16 global_id=16
+frame=493: global ID reattached global_id=20 tracker_id=20
+frame=493: global ID reattached global_id=6 tracker_id=6
+frame=494: track lost tracker_id=6 global_id=6
+frame=494: track lost tracker_id=30 global_id=30
+frame=494: track lost tracker_id=31 global_id=31
+frame=494: global ID reattached global_id=30 tracker_id=30
+frame=494: global ID reattached global_id=31 tracker_id=31
+frame=495: track lost tracker_id=30 global_id=30
+frame=495: global ID reattached global_id=30 tracker_id=30
+frame=496: track lost tracker_id=12 global_id=12
+frame=496: track lost tracker_id=30 global_id=30
+frame=496: global ID reattached global_id=12 tracker_id=12
+frame=496: global ID reattached global_id=30 tracker_id=30
+frame=497: track lost tracker_id=13 global_id=13
+frame=497: track lost tracker_id=29 global_id=29
+frame=497: global ID reattached global_id=22 tracker_id=22
+frame=497: global ID reattached global_id=13 tracker_id=13
+frame=498: track lost tracker_id=1 global_id=1
+frame=498: track lost tracker_id=23 global_id=23
+frame=498: global ID reattached global_id=1 tracker_id=1
+frame=499: track lost tracker_id=24 global_id=24
+frame=499: global ID reattached global_id=6 tracker_id=6
+frame=499: global ID reattached global_id=23 tracker_id=23
+frame=500: track lost tracker_id=6 global_id=6
+frame=500: track lost tracker_id=15 global_id=15
+frame=500: track lost tracker_id=22 global_id=22
+frame=500: global ID reattached global_id=19 tracker_id=19
+frame=500: global ID reattached global_id=17 tracker_id=17
+frame=500: global ID reattached global_id=24 tracker_id=24
+frame=500: global ID reattached global_id=6 tracker_id=6
+frame=501: track lost tracker_id=13 global_id=13
+frame=502: track lost tracker_id=17 global_id=17
+frame=502: track lost tracker_id=24 global_id=24
+frame=502: track lost tracker_id=25 global_id=25
+frame=503: global ID reattached global_id=24 tracker_id=24
+frame=504: global ID reattached global_id=8 tracker_id=8
+frame=504: global ID reattached global_id=13 tracker_id=13
+frame=504: global ID reattached global_id=25 tracker_id=25
+frame=504: new global ID created global_id=33 tracker_id=33
+frame=506: track lost tracker_id=19 global_id=19
+frame=508: track lost tracker_id=25 global_id=25
+frame=508: global ID reattached global_id=19 tracker_id=19
+frame=509: track lost tracker_id=8 global_id=8
+frame=509: track lost tracker_id=24 global_id=24
+frame=510: track lost tracker_id=6 global_id=6
+frame=510: global ID reattached global_id=25 tracker_id=25
+frame=510: global ID reattached global_id=8 tracker_id=8
+frame=511: track lost tracker_id=23 global_id=23
+frame=511: global ID reattached global_id=24 tracker_id=24
+frame=512: global ID reattached global_id=23 tracker_id=23
+frame=515: track lost tracker_id=8 global_id=8
+frame=516: global ID reattached global_id=8 tracker_id=8
+frame=517: global ID reattached global_id=29 tracker_id=29
+frame=518: track lost tracker_id=1 global_id=1
+frame=518: track lost tracker_id=25 global_id=25
+frame=519: track lost tracker_id=19 global_id=19
+frame=521: global ID reattached global_id=7 tracker_id=7
+frame=521: global ID reattached global_id=25 tracker_id=25
+frame=522: track lost tracker_id=25 global_id=25
+frame=523: track lost tracker_id=12 global_id=12
+frame=524: global ID reattached global_id=22 tracker_id=22
+frame=525: track lost tracker_id=7 global_id=7
+frame=525: track lost tracker_id=23 global_id=23
+frame=525: global ID reattached global_id=23 tracker_id=23
+frame=526: track lost tracker_id=23 global_id=23
+frame=527: track lost tracker_id=22 global_id=22
+frame=527: track lost tracker_id=28 global_id=28
+frame=529: global ID reattached global_id=1 tracker_id=1
+frame=529: global ID reattached global_id=23 tracker_id=23
+frame=531: track lost tracker_id=23 global_id=23
+frame=533: track lost tracker_id=1 global_id=1
+frame=534: track lost tracker_id=2 global_id=2
+frame=534: global ID reattached global_id=6 tracker_id=6
+frame=534: global ID reattached global_id=12 tracker_id=12
+frame=534: global ID reattached global_id=2 tracker_id=2
+frame=534: new global ID created global_id=34 tracker_id=34
+frame=535: track lost tracker_id=6 global_id=6
+frame=536: track lost tracker_id=12 global_id=12
+frame=537: track lost tracker_id=20 global_id=20
+frame=537: global ID reattached global_id=6 tracker_id=6
+frame=540: global ID reattached global_id=23 tracker_id=23
+frame=542: track lost tracker_id=34 global_id=34
+frame=544: global ID reattached global_id=34 tracker_id=34
+frame=547: track lost tracker_id=6 global_id=6
+frame=548: track lost tracker_id=2 global_id=2
+frame=548: global ID reattached global_id=12 tracker_id=12
+frame=549: track lost tracker_id=34 global_id=34
+frame=550: global ID reattached global_id=2 tracker_id=2
+frame=550: global ID reattached global_id=34 tracker_id=34
+frame=553: track lost tracker_id=34 global_id=34
+frame=554: track lost tracker_id=2 global_id=2
+frame=554: global ID reattached global_id=7 tracker_id=7
+frame=556: global ID reattached global_id=34 tracker_id=34
+frame=560: track lost tracker_id=31 global_id=31
+frame=561: track lost tracker_id=12 global_id=12
+frame=562: global ID reattached global_id=12 tracker_id=12
+frame=564: global ID reattached global_id=20 tracker_id=20
+frame=566: global ID reattached global_id=25 tracker_id=25
+frame=568: track lost tracker_id=12 global_id=12
+frame=568: global ID reattached global_id=12 tracker_id=12
+frame=570: track lost tracker_id=7 global_id=7
+frame=571: global ID reattached global_id=6 tracker_id=6
+frame=572: track lost tracker_id=25 global_id=25
+frame=572: global ID reattached global_id=9 tracker_id=9
+frame=575: track lost tracker_id=6 global_id=6
+frame=576: track lost tracker_id=34 global_id=34
+frame=576: global ID reattached global_id=31 tracker_id=31
+frame=577: global ID reattached global_id=34 tracker_id=34
+frame=579: track lost tracker_id=23 global_id=23
+frame=580: track lost tracker_id=4 global_id=4
+frame=583: global ID reattached global_id=25 tracker_id=25
+frame=584: track lost tracker_id=9 global_id=9
+frame=586: track lost tracker_id=12 global_id=12
+frame=587: track lost tracker_id=34 global_id=34
+frame=589: global ID reattached global_id=15 tracker_id=15
+frame=593: global ID reattached global_id=34 tracker_id=34
+frame=596: track lost tracker_id=25 global_id=25
+frame=596: track lost tracker_id=26 global_id=26
+frame=597: track lost tracker_id=34 global_id=34
+frame=598: global ID reattached global_id=34 tracker_id=34
+frame=600: global ID reattached global_id=23 tracker_id=23

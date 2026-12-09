@@ -1,0 +1,16 @@
+Victim-Attacker Interaction Duration Analysis - Timeline
+======================================================================
+video_path: /kaggle/input/datasets/gauravsingh72509/non-snatching-datasets/normal/NS_26.mp4
+fps: 30.0000
+processed_frames: 1715
+annotated_video: /kaggle/working/task2_outputs/NS_26/NS_26_annotated.mp4
+frame_csv: /kaggle/working/task2_outputs/NS_26/NS_26_interaction_frame_report.csv
+event_csv: /kaggle/working/task2_outputs/NS_26/NS_26_interaction_event_report.csv
+
+Event 1: Pair(5881,5882) Victim=5882 Attacker=5881 | 1.10s -> 1.70s | dur=0.60s | label=normal | score=0.39
+Event 2: Pair(5905,5907) Victim=5907 Attacker=5905 | 17.33s -> 17.47s | dur=0.13s | label=suspicious | score=0.40
+Event 3: Pair(5922,5925) Victim=5925 Attacker=5922 | 32.67s -> 32.83s | dur=0.17s | label=normal | score=0.34
+Event 4: Pair(5925,5933) Victim=5933 Attacker=5925 | 34.23s -> 35.30s | dur=1.07s | label=suspicious | score=0.37
+Event 5: Pair(5940,5942) Victim=5942 Attacker=5940 | 40.30s -> 41.03s | dur=0.73s | label=normal | score=0.36
+Event 6: Pair(5951,5977) Victim=5977 Attacker=5951 | 47.87s -> 48.30s | dur=0.43s | label=normal | score=0.40
+Event 7: Pair(5991,6003) Victim=5991 Attacker=6003 | 55.83s -> 55.83s | dur=0.00s | label=suspicious | score=0.40

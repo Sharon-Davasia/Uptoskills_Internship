@@ -1,0 +1,2 @@
+event_id,track_id_a,track_id_b,victim_id,attacker_id,start_frame,end_frame,start_time_sec,end_time_sec,duration_sec,avg_normalized_distance,max_approach_speed,max_separation_speed,avg_motion_energy,max_suspicion_score,event_label
+1,34905,34907,34907,34905,69,80,2.3,2.6666666666666665,0.3666666666666667,0.08185010696277109,0.0,0.0,0.5378860841330605,0.4,suspicious

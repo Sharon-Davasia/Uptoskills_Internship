@@ -1,0 +1,15 @@
+Victim-Attacker Interaction Duration Analysis - Timeline
+======================================================================
+video_path: /kaggle/input/datasets/gauravsingh72509/snatching-datasets/snatching/SN_64.mp4
+fps: 30.0000
+processed_frames: 592
+annotated_video: /kaggle/working/task2_outputs/SN_64/SN_64_annotated.mp4
+frame_csv: /kaggle/working/task2_outputs/SN_64/SN_64_interaction_frame_report.csv
+event_csv: /kaggle/working/task2_outputs/SN_64/SN_64_interaction_event_report.csv
+
+Event 1: Pair(30660,30662) Victim=30662 Attacker=30660 | 7.23s -> 7.27s | dur=0.03s | label=normal | score=0.21
+Event 2: Pair(30662,30665) Victim=30665 Attacker=30662 | 7.57s -> 8.17s | dur=0.60s | label=normal | score=0.34
+Event 3: Pair(30662,30667) Victim=30667 Attacker=30662 | 7.83s -> 8.17s | dur=0.33s | label=normal | score=0.24
+Event 4: Pair(30665,30667) Victim=30667 Attacker=30665 | 7.83s -> 8.27s | dur=0.43s | label=normal | score=0.35
+Event 5: Pair(30665,30670) Victim=30670 Attacker=30665 | 8.47s -> 8.67s | dur=0.20s | label=normal | score=0.26
+Event 6: Pair(30681,30682) Victim=30682 Attacker=30681 | 12.33s -> 12.73s | dur=0.40s | label=normal | score=0.31

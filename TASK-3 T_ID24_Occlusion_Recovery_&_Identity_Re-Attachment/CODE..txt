@@ -1,0 +1,663 @@
+# -*- coding: utf-8 -*-
+"""
+Occlusion Recovery & Identity Re-Attachment
+Custom ByteTrack+BoT-SORT-style implementation for Kaggle.
+"""
+
+# ================================
+# 🔹 INSTALL (Kaggle-safe)
+# ================================
+import subprocess, sys, os as _os
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "ultralytics"], check=True)
+
+REID_REPO = "/kaggle/working/deep-person-reid"
+if not _os.path.exists(REID_REPO):
+    subprocess.run(["git", "clone", "-q", "https://github.com/KaiyangZhou/deep-person-reid.git", REID_REPO], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", f"{REID_REPO}/requirements.txt"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", REID_REPO], check=True)
+if REID_REPO not in sys.path:
+    sys.path.insert(0, REID_REPO)
+
+# ================================
+# 🔹 IMPORTS
+# ================================
+import os
+import cv2
+import torch
+import numpy as np
+import configparser
+from collections import deque
+from scipy.optimize import linear_sum_assignment
+from ultralytics import YOLO
+import torchvision.models as models
+import torchvision.transforms as T
+import torch.nn as nn
+
+# ================================
+# 🔹 CONSTANTS
+# ================================
+KAGGLE_DATA_ROOT = "/kaggle/input/datasets/ahmedsamir1598/mot17challenge"
+OUTPUT_DIR = "/kaggle/working"
+
+YOLO_CONF = 0.10
+YOLO_IOU = 0.50
+YOLO_IMGSZ = 1280
+HIGH_CONF = 0.35
+
+SIM_THRESHOLD_OSNET = 0.62
+SIM_THRESHOLD_RESNET = 0.48
+MARGIN = 0.05
+EMA_ALPHA = 0.4
+
+MAX_AGE = 90
+N_INIT = 3
+LONG_TTL = 300
+
+MAX_REATTACH_DIST = 260.0
+MAX_MOTION_MISMATCH = 180.0
+
+IOU_GATE_STAGE1 = 0.7
+COS_GATE_STAGE1 = 0.45
+LAMBDA_APPEAR = 0.5
+COST_ACCEPT_STAGE1 = 0.35
+
+IOU_GATE_STAGE2 = 0.6
+
+MIN_CROP_AREA = 32 * 64
+MIN_W, MIN_H = 20, 40
+MIN_DET_CONF = 0.20
+MIN_ASPECT_RATIO = 0.15
+MAX_ASPECT_RATIO = 1.8
+MAX_BORDER_TRUNC_RATIO = 0.3
+
+BANK_SIZE = 20
+PREVIEW_EVERY_N = 50
+GT_VISIBILITY_MIN = 0.25
+EVAL_IOU_THRESH = 0.5
+
+# ================================
+# 🔹 UTILS
+# ================================
+def l2_normalize(v):
+    n = np.linalg.norm(v) + 1e-12
+    return v / n
+
+def deterministic_color(gid):
+    seed = int(gid) * 2654435761 % (2**32)
+    return (int(seed & 255), int((seed >> 8) & 255), int((seed >> 16) & 255))
+
+def clamp_ltrb(l, t, r, b, fw, fh):
+    l = max(0, min(int(l), fw - 1))
+    t = max(0, min(int(t), fh - 1))
+    r = max(0, min(int(r), fw))
+    b = max(0, min(int(b), fh))
+    return l, t, r, b
+
+def iou_xyxy(a, b):
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
+    inter = iw * ih
+    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+    return inter / (area_a + area_b - inter + 1e-12)
+
+def crop_quality_and_reason(l, t, r, b, fw, fh, det_conf):
+    bw, bh = (r - l), (b - t)
+    if bw <= 1 or bh <= 1:
+        return False, 0.0, "invalid_bbox"
+    area = bw * bh
+    if bw < MIN_W or bh < MIN_H or area < MIN_CROP_AREA:
+        return False, 0.0, "small_bbox"
+    if det_conf < MIN_DET_CONF:
+        return False, 0.0, "low_det_conf"
+    aspect = bw / (bh + 1e-12)
+    if aspect < MIN_ASPECT_RATIO or aspect > MAX_ASPECT_RATIO:
+        return False, 0.0, "bad_aspect"
+    border_hits = int(l <= 1) + int(t <= 1) + int(r >= fw - 1) + int(b >= fh - 1)
+    if (border_hits / 4.0) > MAX_BORDER_TRUNC_RATIO:
+        return False, 0.0, "truncated_border"
+    quality = 0.5 * min(1.0, area / (4 * MIN_CROP_AREA)) + 0.5 * min(1.0, det_conf)
+    return True, quality, "ok"
+
+# ================================
+# 🔹 ReID BACKEND
+# ================================
+class ResNet50Fallback(nn.Module):
+    def __init__(self):
+        super().__init__()
+        base = models.resnet50(pretrained=True)
+        self.backbone = nn.Sequential(*list(base.children())[:-1])
+        for p in self.parameters():
+            p.requires_grad = False
+    def forward(self, x):
+        x = self.backbone(x)
+        return x.view(x.size(0), -1)
+
+class EmbeddingBackend:
+    def __init__(self, device="cpu", prefer_torchreid=True):
+        self.device = torch.device(device)
+        self.use_torchreid = False
+        self.name = "resnet50_fallback"
+        self.transform = T.Compose([
+            T.ToPILImage(), T.Resize((256, 128)), T.ToTensor(),
+            T.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]),
+        ])
+        if prefer_torchreid:
+            try:
+                import torchreid
+                self.backend = torchreid.models.build_model(
+                    name="osnet_x1_0", num_classes=1000, loss="softmax", pretrained=True
+                )
+                self.backend.eval().to(self.device)
+                for p in self.backend.parameters(): p.requires_grad = False
+                self.use_torchreid = True
+                self.name = "torchreid_osnet_x1_0"
+            except Exception:
+                self.use_torchreid = False
+        if not self.use_torchreid:
+            self.backend = ResNet50Fallback().eval().to(self.device)
+
+        self.sim_threshold = SIM_THRESHOLD_OSNET if self.use_torchreid else SIM_THRESHOLD_RESNET
+
+    def extract(self, crop_bgr):
+        x = self.transform(crop_bgr).unsqueeze(0).to(self.device)
+        with torch.no_grad():
+            feat = self.backend(x)
+            if isinstance(feat, (tuple, list)):
+                feat = feat[0]
+            feat = feat.detach().cpu().numpy().flatten()
+        return l2_normalize(feat)
+
+# ================================
+# 🔹 KALMAN (8D: cx cy w h vx vy vw vh)
+# ================================
+class Kalman8D:
+    def __init__(self):
+        self.dim_x, self.dim_z = 8, 4
+        self.F = np.eye(8, dtype=np.float32)
+        for i in range(4):
+            self.F[i, i+4] = 1.0
+        self.H = np.zeros((4,8), dtype=np.float32)
+        self.H[0,0]=1; self.H[1,1]=1; self.H[2,2]=1; self.H[3,3]=1
+        self.Q = np.eye(8, dtype=np.float32) * 1.0
+        self.R = np.eye(4, dtype=np.float32) * 10.0
+
+    def initiate(self, z):
+        x = np.zeros((8,1), dtype=np.float32)
+        x[:4,0] = z.reshape(-1)
+        P = np.eye(8, dtype=np.float32) * 100.0
+        return x, P
+
+    def predict(self, x, P):
+        x = self.F @ x
+        P = self.F @ P @ self.F.T + self.Q
+        return x, P
+
+    def update(self, x, P, z):
+        z = z.reshape(4,1).astype(np.float32)
+        y = z - (self.H @ x)
+        S = self.H @ P @ self.H.T + self.R
+        K = P @ self.H.T @ np.linalg.inv(S)
+        x = x + K @ y
+        I = np.eye(self.dim_x, dtype=np.float32)
+        P = (I - K @ self.H) @ P
+        return x, P
+
+# ================================
+# 🔹 TRACK CLASS
+# ================================
+class Track:
+    def __init__(self, tid, gid, z, feature, frame_idx, kf: Kalman8D):
+        self.tid = tid
+        self.global_id = gid
+        self.kf = Kalman8D()
+        self.x, self.P = kf.initiate(z)
+        self.state = "tentative"
+        self.hits = 1
+        self.time_since_update = 0
+        self.last_seen = frame_idx
+
+        self.bank = deque(maxlen=BANK_SIZE)
+        self.bank.append(feature)
+        self.gallery = feature.copy()
+
+    def predict(self):
+        self.x, self.P = self.kf.predict(self.x, self.P)
+        self.time_since_update += 1
+
+    def update(self, z, feat, frame_idx, use_feat=True):
+        self.x, self.P = self.kf.update(self.x, self.P, z)
+        self.time_since_update = 0
+        self.hits += 1
+        self.last_seen = frame_idx
+        if self.state == "tentative" and self.hits >= N_INIT:
+            self.state = "confirmed"
+        if use_feat and feat is not None:
+            self.bank.append(feat)
+            self.gallery = l2_normalize(EMA_ALPHA * self.gallery + (1.0 - EMA_ALPHA) * feat)
+
+    def mark_lost(self):
+        if self.state == "confirmed":
+            self.state = "lost"
+
+    def is_dead(self, frame_idx):
+        return (frame_idx - self.last_seen) > LONG_TTL
+
+    def to_ltrb(self):
+        cx, cy, w, h = self.x[0,0], self.x[1,0], self.x[2,0], self.x[3,0]
+        l = cx - w/2; t = cy - h/2; r = cx + w/2; b = cy + h/2
+        return [l,t,r,b]
+
+# ================================
+# 🔹 GT LOADER
+# ================================
+def load_mot17_gt(gt_file, vis_min=GT_VISIBILITY_MIN):
+    if not os.path.exists(gt_file):
+        return None
+    gt = {}
+    with open(gt_file) as f:
+        for line in f:
+            p = line.strip().split(",")
+            if len(p) < 9: continue
+            if int(p[7]) != 1: continue
+            if float(p[8]) < vis_min: continue
+            if float(p[4]) <= 0 or float(p[5]) <= 0: continue
+            fid = int(p[0]); x,y,w,h = map(float, p[2:6])
+            gt.setdefault(fid, []).append({"bbox":[x,y,x+w,y+h], "id":int(p[1])})
+    return gt
+
+# ================================
+# 🔹 DISCOVER SEQUENCE
+# ================================
+mot17_train = os.path.join(KAGGLE_DATA_ROOT, "MOT17", "train")
+mot17_test  = os.path.join(KAGGLE_DATA_ROOT, "MOT17", "test")
+if not os.path.isdir(mot17_train) and not os.path.isdir(mot17_test):
+    raise RuntimeError("MOT17 dataset not found. Attach the ahmedsamir1598/mot17challenge dataset in Kaggle Data settings.")
+
+candidates = []
+searched = []
+for base in [mot17_train, mot17_test]:
+    if not os.path.isdir(base): continue
+    searched.append(base)
+    for d in sorted(os.listdir(base)):
+        seq = os.path.join(base, d)
+        if not os.path.isdir(seq): continue
+        img1 = os.path.join(seq, "img1")
+        if os.path.isdir(img1):
+            candidates.append({
+                "name": d, "seq_dir": os.path.abspath(seq),
+                "has_gt": os.path.exists(os.path.join(seq, "gt", "gt.txt")),
+                "has_seq": os.path.exists(os.path.join(seq, "seqinfo.ini")),
+            })
+if not candidates:
+    raise RuntimeError(f"No MOT17 sequence candidates found under: {searched}")
+
+with_gt = sorted([c for c in candidates if c["has_gt"]], key=lambda x: x["name"])
+if with_gt:
+    sdp = [c for c in with_gt if c["name"].endswith("SDP")]
+    selected = sorted(sdp, key=lambda x: x["name"])[0] if sdp else with_gt[0]
+else:
+    selected = sorted(candidates, key=lambda x: x["name"])[0]
+
+SEQ_DIR = selected["seq_dir"]
+IMG1_DIR = os.path.join(SEQ_DIR, "img1")
+GT_PATH = os.path.join(SEQ_DIR, "gt", "gt.txt")
+SEQINFO = os.path.join(SEQ_DIR, "seqinfo.ini")
+
+frame_files = sorted(f for f in os.listdir(IMG1_DIR) if f.lower().endswith((".jpg",".jpeg",".png")))
+if not frame_files: raise RuntimeError(f"No images in {IMG1_DIR}")
+
+if os.path.exists(SEQINFO):
+    cfg = configparser.ConfigParser(); cfg.read(SEQINFO)
+    seq_fps = float(cfg["Sequence"]["frameRate"])
+    seq_w = int(cfg["Sequence"]["imWidth"]); seq_h = int(cfg["Sequence"]["imHeight"])
+else:
+    _f = cv2.imread(os.path.join(IMG1_DIR, frame_files[0]))
+    seq_h, seq_w = _f.shape[:2]; seq_fps = 25.0
+
+# ================================
+# 🔹 MODELS + WRITER
+# ================================
+device = "cuda" if torch.cuda.is_available() else "cpu"
+embedder = EmbeddingBackend(device=device, prefer_torchreid=True)
+COS_GATE_STAGE1 = 0.40 if embedder.use_torchreid else 0.58
+SIM_THRESHOLD = embedder.sim_threshold
+yolo = YOLO("yolov8m.pt")
+
+_fourcc = cv2.VideoWriter_fourcc(*"avc1")
+out = cv2.VideoWriter(os.path.join(OUTPUT_DIR, "output.mp4"), _fourcc, seq_fps, (seq_w, seq_h))
+if not out.isOpened():
+    _fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    out = cv2.VideoWriter(os.path.join(OUTPUT_DIR, "output.mp4"), _fourcc, seq_fps, (seq_w, seq_h))
+
+ground_truth = load_mot17_gt(GT_PATH)
+if ground_truth is None:
+    print(f"[GT] gt.txt not found at {GT_PATH} — evaluation metrics skipped.")
+
+print("="*60)
+print("STARTUP DIAGNOSTICS")
+print("="*60)
+print(f"Selected sequence: {SEQ_DIR}")
+print(f"img1 path        : {IMG1_DIR}  ({len(frame_files)} frames)")
+print(f"GT path          : {GT_PATH}  (exists={os.path.exists(GT_PATH)})")
+print(f"Resolution       : {seq_w}x{seq_h} @ {seq_fps}fps")
+print(f"Embedder backend : {embedder.name}")
+print(f"SIM_THRESHOLD    : {SIM_THRESHOLD}")
+print("="*60)
+
+# ================================
+# 🔹 TRACKER STATE
+# ================================
+kf = Kalman8D()
+tracks = {}        # tid -> Track
+lost_tracks = {}   # tid -> Track
+next_tid = 1
+next_gid = 1
+event_logs = []
+
+# stats
+total_tracks_created = 0
+total_recoveries = 0
+total_lost_tracks = 0
+id_switches = 0
+gt_last_pred_gid = {}
+
+tp_total = fp_total = fn_total = 0
+
+prev_gray = None
+
+def det_to_z(det_xyxy):
+    x1,y1,x2,y2 = det_xyxy
+    w = x2-x1; h = y2-y1
+    cx = x1 + w/2; cy = y1 + h/2
+    return np.array([cx,cy,w,h], dtype=np.float32)
+
+def track_pred_bbox(track):
+    return track.to_ltrb()
+
+def cosine_sim(a,b):
+    return float(np.dot(a,b))
+
+# ================================
+# 🔥 MAIN LOOP
+# ================================
+for frame_idx, fname in enumerate(frame_files, start=1):
+    frame = cv2.imread(os.path.join(IMG1_DIR, fname))
+    if frame is None:
+        continue
+    h_frame, w_frame = frame.shape[:2]
+
+    # CMC (optional)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    warp = np.array([[1,0,0],[0,1,0]], dtype=np.float32)
+    if prev_gray is not None:
+        try:
+            criteria = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 50, 1e-4)
+            _, warp = cv2.findTransformECC(prev_gray, gray, warp, cv2.MOTION_EUCLIDEAN, criteria)
+        except Exception:
+            warp = np.array([[1,0,0],[0,1,0]], dtype=np.float32)
+    prev_gray = gray
+
+    # Predict all tracks + apply CMC to predicted center
+    active_ids = [tid for tid,t in tracks.items() if t.state in ("tentative","confirmed")]
+    for tid in active_ids:
+        tr = tracks[tid]
+        tr.predict()
+        cx, cy = tr.x[0,0], tr.x[1,0]
+        new_cx = warp[0,0]*cx + warp[0,1]*cy + warp[0,2]
+        new_cy = warp[1,0]*cx + warp[1,1]*cy + warp[1,2]
+        tr.x[0,0], tr.x[1,0] = new_cx, new_cy
+
+    # YOLO detect
+    result = yolo(frame, conf=YOLO_CONF, iou=YOLO_IOU, imgsz=YOLO_IMGSZ, verbose=False)[0]
+    det_all = []
+    for r in result.boxes.data:
+        x1,y1,x2,y2,conf,cls = r.tolist()
+        if int(cls) != 0: continue
+        l,t,r_,b = clamp_ltrb(x1,y1,x2,y2,w_frame,h_frame)
+        if r_<=l or b<=t: continue
+        det_all.append({"bbox":[l,t,r_,b], "conf":float(conf), "feat":None})
+
+    D_high = [d for d in det_all if d["conf"] >= HIGH_CONF]
+    D_low  = [d for d in det_all if YOLO_CONF <= d["conf"] < HIGH_CONF]
+
+    # extract features only for high confidence detections
+    for d in D_high:
+        l,t,r_,b = d["bbox"]
+        ok,_,_ = crop_quality_and_reason(l,t,r_,b,w_frame,h_frame,max(d["conf"], MIN_DET_CONF))
+        if ok:
+            crop = frame[t:b, l:r_]
+            if crop.size > 0:
+                d["feat"] = embedder.extract(crop)
+
+    confirmed_ids = [tid for tid,t in tracks.items() if t.state in ("tentative","confirmed")]
+
+    # ---------------- Stage 1: High-conf IoU + Appearance ----------------
+    unmatched_tracks = set(confirmed_ids)
+    unmatched_high = set(range(len(D_high)))
+    matches_stage1 = []
+
+    if confirmed_ids and D_high:
+        C = np.full((len(confirmed_ids), len(D_high)), 1e6, dtype=np.float32)
+        for i, tid in enumerate(confirmed_ids):
+            tr = tracks[tid]
+            pb = track_pred_bbox(tr)
+            for j, d in enumerate(D_high):
+                db = d["bbox"]
+                iou = iou_xyxy(pb, db)
+                d_iou = 1.0 - iou
+                min_iou_d = 0.30 if d["conf"] >= 0.50 else 0.45   # tighter for weak dets
+                if d_iou > min_iou_d: continue
+                if d["feat"] is None:
+                    continue
+                d_cos = 1.0 - cosine_sim(tr.gallery, d["feat"])
+                if d_cos > COS_GATE_STAGE1:
+                    continue
+                C[i,j] = min(d_iou, LAMBDA_APPEAR * d_cos)
+
+        ri, ci = linear_sum_assignment(C)
+        for i,j in zip(ri,ci):
+            if C[i,j] < COST_ACCEPT_STAGE1:
+                tid = confirmed_ids[i]
+                matches_stage1.append((tid, j))
+                unmatched_tracks.discard(tid)
+                unmatched_high.discard(j)
+
+    # apply stage1 updates
+    for tid, j in matches_stage1:
+        tr = tracks[tid]
+        d = D_high[j]
+        z = det_to_z(d["bbox"])
+        tr.update(z, d["feat"], frame_idx, use_feat=(d["feat"] is not None))
+
+    # ---------------- Stage 2: Low-conf IoU-only ----------------
+    matches_stage2 = []
+    unmatched_track_list = list(unmatched_tracks)
+    if unmatched_track_list and D_low:
+        C2 = np.full((len(unmatched_track_list), len(D_low)), 1e6, dtype=np.float32)
+        for i, tid in enumerate(unmatched_track_list):
+            pb = track_pred_bbox(tracks[tid])
+            for j, d in enumerate(D_low):
+                d_iou = 1.0 - iou_xyxy(pb, d["bbox"])
+                if d_iou > IOU_GATE_STAGE2:
+                    continue
+                C2[i,j] = d_iou
+        ri, ci = linear_sum_assignment(C2)
+        for i,j in zip(ri,ci):
+            if C2[i,j] < 0.5:
+                tid = unmatched_track_list[i]
+                matches_stage2.append((tid, j))
+                unmatched_tracks.discard(tid)
+
+    for tid, j in matches_stage2:
+        tr = tracks[tid]
+        d = D_low[j]
+        z = det_to_z(d["bbox"])
+        tr.update(z, None, frame_idx, use_feat=False)  # no gallery update on low-conf
+
+    # mark unmatched active as lost
+    for tid in list(unmatched_tracks):
+        tr = tracks[tid]
+        if tr.state == "confirmed":
+            tr.mark_lost()
+            total_lost_tracks += 1
+            event_logs.append(f"frame={frame_idx}: track lost tracker_id={tid} global_id={tr.global_id}")
+            lost_tracks[tid] = tr
+        if tr.time_since_update > MAX_AGE:
+            tracks.pop(tid, None)
+
+    # ---------------- Stage 3: Long-range recovery ----------------
+    # candidates are unmatched high-conf detections
+    rem_high = [D_high[j] for j in sorted(unmatched_high)]
+    recovered_det_idx = set()
+    if rem_high and lost_tracks:
+        lost_ids = list(lost_tracks.keys())
+        C3 = np.full((len(lost_ids), len(rem_high)), 1e6, dtype=np.float32)
+
+        for i, tid in enumerate(lost_ids):
+            tr = lost_tracks[tid]
+            age = frame_idx - tr.last_seen
+            if age > LONG_TTL:
+                continue
+            pred = track_pred_bbox(tr)
+            for j, d in enumerate(rem_high):
+                if d["feat"] is None:
+                    continue
+                # max-of-bank similarity
+                sims = [cosine_sim(d["feat"], bf) for bf in tr.bank]
+                sim = max([cosine_sim(d["feat"], tr.gallery)] + sims) if sims else cosine_sim(d["feat"], tr.gallery)
+                if sim < SIM_THRESHOLD:
+                    continue
+                cx1,cy1 = (pred[0]+pred[2])/2, (pred[1]+pred[3])/2
+                cx2,cy2 = (d["bbox"][0]+d["bbox"][2])/2, (d["bbox"][1]+d["bbox"][3])/2
+                dist = np.hypot(cx1-cx2, cy1-cy2)
+                if dist > MAX_REATTACH_DIST:
+                    continue
+                C3[i,j] = 1.0 - sim
+
+        ri, ci = linear_sum_assignment(C3)
+        for i,j in zip(ri,ci):
+            if C3[i,j] >= 1e5:
+                continue
+            tid = lost_ids[i]
+            tr = lost_tracks[tid]
+            d = rem_high[j]
+            z = det_to_z(d["bbox"])
+            vx_old, vy_old = tr.x[4,0], tr.x[5,0]
+            tr.x, tr.P = tr.kf.initiate(z)
+            tr.x[4,0], tr.x[5,0] = vx_old * 0.5, vy_old * 0.5  # preserve direction, decay magnitude
+            tr.state = "confirmed"
+            tr.time_since_update = 0
+            tr.last_seen = frame_idx
+            if d["feat"] is not None:
+                tr.bank.append(d["feat"])
+                tr.gallery = l2_normalize(EMA_ALPHA * tr.gallery + (1.0-EMA_ALPHA)*d["feat"])
+            tracks[tid] = tr
+            lost_tracks.pop(tid, None)
+            total_recoveries += 1
+            recovered_det_idx.add(j)
+            event_logs.append(f"frame={frame_idx}: global ID reattached global_id={tr.global_id} tracker_id={tid}")
+
+    # ---------------- Create new tracks from remaining high dets ----------------
+    for j, d in enumerate(rem_high):
+        if j in recovered_det_idx:
+            continue
+        if d["feat"] is None:
+            continue
+        # tentative suppression
+        if any(iou_xyxy(d["bbox"], tracks[tid].to_ltrb()) > 0.4 for tid in tracks):
+            continue
+        z = det_to_z(d["bbox"])
+        tid = next_tid; next_tid += 1
+        gid = next_gid; next_gid += 1
+        total_tracks_created += 1
+        tr = Track(tid, gid, z, d["feat"], frame_idx, kf)
+        tracks[tid] = tr
+        event_logs.append(f"frame={frame_idx}: new global ID created global_id={gid} tracker_id={tid}")
+
+    # remove stale lost
+    for tid in list(lost_tracks.keys()):
+        if lost_tracks[tid].is_dead(frame_idx):
+            lost_tracks.pop(tid, None)
+
+    # Draw
+    pred_objs = []
+    for tid, tr in tracks.items():
+        if tr.state != 'confirmed': continue 
+        l,t,r,b = map(int, tr.to_ltrb())
+        l,t,r,b = clamp_ltrb(l,t,r,b,w_frame,h_frame)
+        color = deterministic_color(tr.global_id)
+        cv2.rectangle(frame, (l,t), (r,b), color, 2)
+        cv2.putText(frame, f"ID {tr.global_id}", (l, max(12,t-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        pred_objs.append({"bbox":[float(l),float(t),float(r),float(b)], "id":tr.global_id})
+
+    # Evaluation (unchanged logic style)
+    if ground_truth is not None:
+        gt_objs = ground_truth.get(frame_idx, [])
+        if gt_objs and pred_objs:
+            iou_mat = np.zeros((len(gt_objs), len(pred_objs)), dtype=np.float32)
+            for gi,g in enumerate(gt_objs):
+                for pi,p in enumerate(pred_objs):
+                    iou_mat[gi,pi] = iou_xyxy(g["bbox"], p["bbox"])
+            cost = 1.0 - iou_mat
+            gi_idx, pi_idx = linear_sum_assignment(cost)
+
+            mg, mp = set(), set()
+            for gi,pi in zip(gi_idx, pi_idx):
+                if iou_mat[gi,pi] >= EVAL_IOU_THRESH:
+                    mg.add(gi); mp.add(pi); tp_total += 1
+                    gt_id = int(gt_objs[gi]["id"]); pred_gid = int(pred_objs[pi]["id"])
+                    if gt_id in gt_last_pred_gid and gt_last_pred_gid[gt_id] != pred_gid:
+                        id_switches += 1
+                    gt_last_pred_gid[gt_id] = pred_gid
+            fp_total += (len(pred_objs)-len(mp))
+            fn_total += (len(gt_objs)-len(mg))
+        else:
+            fp_total += len(pred_objs)
+            fn_total += len(gt_objs)
+
+    out.write(frame)
+    if frame_idx % PREVIEW_EVERY_N == 0:
+        cv2.imwrite(os.path.join(OUTPUT_DIR, f"preview_frame_{frame_idx:06d}.png"), frame)
+
+# ================================
+# 🔹 FINALIZE
+# ================================
+out.release()
+_log_path = os.path.join(OUTPUT_DIR, "occlusion_recovery_log.txt")
+with open(_log_path, "w") as f:
+    f.write("\n".join(event_logs))
+
+print("\n" + "="*60)
+print("FINAL TRACKING + RECOVERY STATISTICS")
+print("="*60)
+recovery_rate = (total_recoveries / max(total_lost_tracks, 1)) * 100.0
+id_switch_rate = (id_switches / max(total_tracks_created, 1)) * 100.0
+print(f"Total Tracks Created : {total_tracks_created}")
+print(f"Total Recoveries     : {total_recoveries}")
+print(f"Total Lost Tracks    : {total_lost_tracks}")
+print(f"ID Switches          : {id_switches}")
+print(f"Recovery Rate (%)    : {recovery_rate:.2f}")
+print(f"ID Switch Rate (%)   : {id_switch_rate:.2f}")
+
+print("\n" + "="*60)
+print("SCIENTIFIC ACCURACY METRICS (IoU-based frame matching)")
+print("="*60)
+if ground_truth is None:
+    print("Precision: N/A (ground truth missing)")
+    print("Recall   : N/A (ground truth missing)")
+    print("F1 Score : N/A (ground truth missing)")
+else:
+    precision = tp_total / max(tp_total + fp_total, 1)
+    recall = tp_total / max(tp_total + fn_total, 1)
+    f1 = (2 * precision * recall) / max(precision + recall, 1e-12)
+    print(f"TP={tp_total}, FP={fp_total}, FN={fn_total}, IoU threshold={EVAL_IOU_THRESH}")
+    print(f"Precision: {precision:.4f}")
+    print(f"Recall   : {recall:.4f}")
+    print(f"F1 Score : {f1:.4f}")
+
+print(f"[Output] Video : {os.path.join(OUTPUT_DIR, 'output.mp4')}")
+print(f"[Output] Log   : {_log_path}")

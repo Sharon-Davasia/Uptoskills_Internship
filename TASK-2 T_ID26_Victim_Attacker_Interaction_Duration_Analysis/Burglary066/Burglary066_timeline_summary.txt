@@ -1,0 +1,10 @@
+Victim-Attacker Interaction Duration Analysis - Timeline
+======================================================================
+video_path: /kaggle/input/datasets/skriyaz26/dcsass-videos-dataset/video DCSASS Dataset/Burglary/Burglary066.mp4
+fps: 30.0000
+processed_frames: 1940
+annotated_video: /kaggle/working/task2_outputs/Burglary066/Burglary066_annotated.mp4
+frame_csv: /kaggle/working/task2_outputs/Burglary066/Burglary066_interaction_frame_report.csv
+event_csv: /kaggle/working/task2_outputs/Burglary066/Burglary066_interaction_event_report.csv
+
+Event 1: Pair(34905,34907) Victim=34907 Attacker=34905 | 2.30s -> 2.67s | dur=0.37s | label=suspicious | score=0.40

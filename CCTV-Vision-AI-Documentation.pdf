@@ -1,0 +1,1432 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 3757
+>>
+stream
+0.5670000000000001 w
+0 G
+0.04 0.06 0.12 rg
+0. 841.8899999999999864 595.2799999999999727 -113.3858267716535551 re
+f
+BT
+/F2 22 Tf
+25.2999999999999972 TL
+0. 0.784 1. rg
+56.6929133858267775 771.0238582677164914 Td
+(CCTV Vision AI) Tj
+ET
+BT
+/F2 10 Tf
+11.5 TL
+0.784 g
+56.6929133858267775 748.346692913385823 Td
+(Real-Time Chain-Snatching & Anomaly Detection Platform) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 685.9844881889763428 Td
+(Executive Summary) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 649.1340944881889072 Td
+(A unified AI system for real-time CCTV anomaly and chain-snatching detection. This multi-model fusion) Tj
+T* (platform combines motion analysis, pose estimation, physics simulation, and deep learning to provide) Tj
+T* (enterprise-grade security intelligence.) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 572.5986614173227736 Td
+(Problem Statement) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 535.748267716535338 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 535.748267716535338 Td
+(Traditional CCTV systems generate excessive false alarms) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 515.9057480314959321 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 515.9057480314959321 Td
+(Single-model approaches fail in complex real-world conditions) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 496.0632283464566399 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 496.0632283464566399 Td
+(Manual monitoring is impractical and error-prone) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 476.2207086614172908 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 476.2207086614172908 Td
+(Delayed detection leads to missed intervention opportunities) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 428.0317322834645211 Td
+(Our Solution) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 391.1813385826770855 Td
+(A multi-layer AI pipeline with independent verification stages and a final decision fusion engine that ensures) Tj
+T* (high accuracy with minimal false positives.) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 328.8191338582676053 Td
+(Processing Pipeline) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 291.9687401574802834 Td
+(1. Video Input) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 269.2915748031495013 Td
+(RTSP streams and recorded video files are ingested in real-time with frame extraction and preprocessing.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 235.2758267716534419 Td
+(2. Object Detection) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 212.5986614173227736 Td
+(Custom-trained YOLO model detects persons, chains, bags, and other relevant objects with high) Tj
+T* (precision.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 164.4096850393699469 Td
+(3. Multi-Object Tracking) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 141.7325196850392786 Td
+(OC-SORT and BOT-SORT algorithms maintain consistent object identities across frames.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 107.7167716535432191 Td
+(4. Motion Analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 85.0396062992125508 Td
+(RAFT optical flow extracts dense motion fields, MBH features capture motion boundaries.) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+56.6929133858267775 19.8427559055116944 Td
+(CCTV Vision AI - Technical Documentation | Page 1 of 4) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+481.8941732283464034 19.8427559055116944 Td
+(06/01/2026) Tj
+ET
+endstream
+endobj
+5 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 6 0 R
+>>
+endobj
+6 0 obj
+<<
+/Length 5069
+>>
+stream
+0.5670000000000001 w
+0 G
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 785.1970866141732586 Td
+(5. Physics Simulation) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 762.5199212598424765 Td
+(Social Force Model detects abnormal pedestrian dynamics and interaction patterns.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 728.5041732283464171 Td
+(6. Skeleton Analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 705.8270078740157487 Td
+(RTMPose extracts body keypoints, ST-GCN classifies actions based on skeletal motion.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 671.8112598425196893 Td
+(7. CNN Classification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 649.1340944881889072 Td
+(Frame-level CNN models detect snatching events and provide contextual analytics.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 615.1183464566928478 Td
+(8. Semantic Verification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 592.4411811023621794 Td
+(Mask R-CNN segments hands and neck regions, contact detection network verifies interactions.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 558.42543307086612 Td
+(9. Decision Fusion) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 535.748267716535338 Td
+(Multi-model voting combines all signals into a single verified alert with confidence scoring.) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 487.559291338582625 Td
+(Detailed Task Breakdown) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 450.7088976377952463 Td
+(Detection & Tracking) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 428.0317322834645211 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 428.0317322834645211 Td
+(YOLO Object Detection: Custom-trained model for person, chain, and bag detection) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 408.1892125984251152 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 408.1892125984251152 Td
+(OC-SORT/BOT-SORT: State-of-the-art multi-object tracking algorithms) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 388.3466929133857661 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 388.3466929133857661 Td
+(Re-identification: Appearance-based matching for ID recovery after occlusion) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 354.3309448818897067 Td
+(Motion Intelligence) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 331.6537795275589815 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 331.6537795275589815 Td
+(RAFT Optical Flow: Dense motion field extraction for movement analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 311.8112598425195756 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 311.8112598425195756 Td
+(MBH Features: Motion Boundary Histograms capture motion patterns) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 291.9687401574802834 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 291.9687401574802834 Td
+(Temporal Aggregation: Sliding window analysis for motion anomalies) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 257.952992125984224 Td
+(Physics & Event Analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 235.2758267716534419 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 235.2758267716534419 Td
+(Social Force Model: Pedestrian dynamics and abnormal behavior detection) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 215.4333070866141497 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 215.4333070866141497 Td
+(Object Fall Detection: Gravity-based trajectory analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 195.5907874015747439 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 195.5907874015747439 Td
+(Roll-over Detection: Ground impact pattern recognition) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 161.5750393700786844 Td
+(Skeleton & Action Understanding) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 138.8978740157479024 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 138.8978740157479024 Td
+(RTMPose: Real-time multi-person pose estimation) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 119.0553543307086102 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 119.0553543307086102 Td
+(ST-GCN: Spatial-temporal graph convolution for action classification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 99.2128346456692043 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 99.2128346456692043 Td
+(Action Classes: Snatching, falling, running, normal walking) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+56.6929133858267775 19.8427559055116944 Td
+(CCTV Vision AI - Technical Documentation | Page 2 of 4) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+481.8941732283464034 19.8427559055116944 Td
+(06/01/2026) Tj
+ET
+endstream
+endobj
+7 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 8 0 R
+>>
+endobj
+8 0 obj
+<<
+/Length 6015
+>>
+stream
+0.5670000000000001 w
+0 G
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 785.1970866141732586 Td
+(Frame-Level CNN Models) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 762.5199212598424765 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 762.5199212598424765 Td
+(Snatching CNN: Binary classification for snatching events) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 742.6774015748030706 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 742.6774015748030706 Td
+(Gender Classification: Contextual analytics for suspect identification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 722.8348818897637784 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 722.8348818897637784 Td
+(Scene Understanding: Environmental context extraction) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 688.819133858267719 Td
+(Semantic Verification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 666.1419685039369369 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 666.1419685039369369 Td
+(Mask R-CNN: Instance segmentation for hand and neck regions) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 646.2994488188976447 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 646.2994488188976447 Td
+(Contact Detection: Physical interaction verification network) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 626.4569291338582389 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 626.4569291338582389 Td
+(Chain Visibility: Jewelry detection and tracking) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 578.2679527559055259 Td
+(Decision Fusion Engine) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 541.4175590551180903 Td
+(The fusion engine combines outputs from all independent analysis modules:) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 507.4018110236219741 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 507.4018110236219741 Td
+(Motion Anomaly Score \(0-1\): From optical flow and MBH analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 487.559291338582625 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 487.559291338582625 Td
+(Force Anomaly Score \(0-1\): From social force model) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 467.716771653543276 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 467.716771653543276 Td
+(Object Fall Probability \(0-1\): From physics simulation) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 447.8742519685038701 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 447.8742519685038701 Td
+(ST-GCN Action Confidence \(0-1\): From skeleton analysis) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 428.0317322834645211 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 428.0317322834645211 Td
+(CNN Snatching Score \(0-1\): From frame-level classification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 408.1892125984251152 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 408.1892125984251152 Td
+(Contact Confidence \(0-1\): From semantic verification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 374.1734645669290558 Td
+(Final Decision Rule: Alert is raised only when multiple independent models agree above their respective) Tj
+T* (thresholds, significantly reducing false positives while maintaining high detection rates.) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 311.8112598425195756 Td
+(Technology Stack) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 274.9608661417322537 Td
+(Core ML Frameworks) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 252.2837007874014716 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 252.2837007874014716 Td
+(PyTorch: Primary deep learning framework) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 232.4411811023621794 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 232.4411811023621794 Td
+(CUDA: GPU acceleration for real-time inference) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 212.5986614173227736 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 212.5986614173227736 Td
+(TensorRT: Optimized inference deployment) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 178.5829133858267141 Td
+(Computer Vision) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 155.9057480314959321 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 155.9057480314959321 Td
+(OpenCV: Image processing and video handling) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 136.0632283464566399 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 136.0632283464566399 Td
+(YOLO: Real-time object detection) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 116.220708661417234 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 116.220708661417234 Td
+(RAFT: Optical flow estimation) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 96.3781889763778281 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 96.3781889763778281 Td
+(RTMPose: Pose estimation) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 62.3624409448817687 Td
+(Action Recognition) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 39.6852755905511003 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 39.6852755905511003 Td
+(ST-GCN: Graph-based action classification) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 19.8427559055116944 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 19.8427559055116944 Td
+(Mask R-CNN: Instance segmentation) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+56.6929133858267775 19.8427559055116944 Td
+(CCTV Vision AI - Technical Documentation | Page 3 of 4) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+481.8941732283464034 19.8427559055116944 Td
+(06/01/2026) Tj
+ET
+endstream
+endobj
+9 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 10 0 R
+>>
+endobj
+10 0 obj
+<<
+/Length 5019
+>>
+stream
+0.5670000000000001 w
+0 G
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 785.1970866141732586 Td
+(Performance & Optimization) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 748.346692913385823 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 748.346692913385823 Td
+(On-Demand Execution: Models run only when triggered by previous stage) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 728.5041732283464171 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 728.5041732283464171 Td
+(GPU Batching: Efficient batch processing for parallel inference) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 708.6616535433070112 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 708.6616535433070112 Td
+(False Positive Reduction: Multi-model verification reduces FP by 85%) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 688.819133858267719 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 688.819133858267719 Td
+(Real-Time Constraints: End-to-end latency under 200ms) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 668.9766141732283131 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 668.9766141732283131 Td
+(Scalability: Supports multiple camera streams on single GPU) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 620.7876377952754865 Td
+(System Outputs) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 583.9372440944881646 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 583.9372440944881646 Td
+(Annotated Video: Real-time bounding boxes, tracks, and alert overlays) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 564.0947244094487587 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 564.0947244094487587 Td
+(JSON Alerts: Structured event data with timestamps and confidence scores) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 544.2522047244094665 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 544.2522047244094665 Td
+(CSV Logs: Historical data export for analysis and reporting) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 524.4096850393700606 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 524.4096850393700606 Td
+(Dashboard Integration: REST API for security management systems) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 476.2207086614172908 Td
+(Future Extensions) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 439.3703149606298552 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 439.3703149606298552 Td
+(Multi-Crime Classification: Expand beyond chain-snatching to other crimes) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 419.5277952755905062 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 419.5277952755905062 Td
+(Edge Deployment: Optimized models for embedded devices) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 399.6852755905511003 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 399.6852755905511003 Td
+(Smart City Integration: City-wide surveillance network connectivity) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+62.3622047244094517 379.8427559055117513 Td
+(•) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+85.0393700787401627 379.8427559055117513 Td
+(Predictive Analytics: Pattern analysis for crime prevention) Tj
+ET
+BT
+/F2 18 Tf
+20.6999999999999993 TL
+0. 0.588 0.784 rg
+56.6929133858267775 331.6537795275589815 Td
+(Team Structure \(25 Members\)) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 294.8033858267715459 Td
+(Project Leadership) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 272.1262204724408775 Td
+(Project Lead, Technical Architect, Research Lead) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 243.7797637795274568 Td
+(Core Development) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 221.1025984251967884 Td
+(Detection Engineer, Tracking Specialist, Motion Analysis, Physics Modeling) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 192.7561417322833677 Td
+(ML/AI Team) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 170.0789763779526993 Td
+(Pose Estimation, Action Recognition, CNN Development, Segmentation) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 141.7325196850392786 Td
+(Infrastructure) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 119.0553543307086102 Td
+(MLOps, Data Pipeline, GPU Optimization, API Development) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.235 g
+56.6929133858267775 90.7088976377951894 Td
+(Quality & Delivery) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+70.8661417322834666 68.0317322834645211 Td
+(Testing, Documentation, Integration, Deployment) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+56.6929133858267775 19.8427559055116944 Td
+(CCTV Vision AI - Technical Documentation | Page 4 of 4) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.588 g
+481.8941732283464034 19.8427559055116944 Td
+(06/01/2026) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R 5 0 R 7 0 R 9 0 R ]
+/Count 4
+>>
+endobj
+11 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+12 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+19 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+20 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+21 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+22 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+23 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+24 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 11 0 R
+/F2 12 0 R
+/F3 13 0 R
+/F4 14 0 R
+/F5 15 0 R
+/F6 16 0 R
+/F7 17 0 R
+/F8 18 0 R
+/F9 19 0 R
+/F10 20 0 R
+/F11 21 0 R
+/F12 22 0 R
+/F13 23 0 R
+/F14 24 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+25 0 obj
+<<
+/Producer (jsPDF 4.0.0)
+/CreationDate (D:20260106230248+05'30')
+>>
+endobj
+26 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 27
+0000000000 65535 f 
+0000020633 00000 n 
+0000022473 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000003961 00000 n 
+0000004098 00000 n 
+0000009219 00000 n 
+0000009356 00000 n 
+0000015423 00000 n 
+0000015561 00000 n 
+0000020708 00000 n 
+0000020834 00000 n 
+0000020965 00000 n 
+0000021099 00000 n 
+0000021237 00000 n 
+0000021361 00000 n 
+0000021490 00000 n 
+0000021622 00000 n 
+0000021758 00000 n 
+0000021886 00000 n 
+0000022013 00000 n 
+0000022142 00000 n 
+0000022275 00000 n 
+0000022377 00000 n 
+0000022726 00000 n 
+0000022812 00000 n 
+trailer
+<<
+/Size 27
+/Root 26 0 R
+/Info 25 0 R
+/ID [ <11EA1E89AC5EF9E53A880734B48D65A7> <11EA1E89AC5EF9E53A880734B48D65A7> ]
+>>
+startxref
+22916
+%%EOF

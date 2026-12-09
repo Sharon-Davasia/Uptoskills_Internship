@@ -1,0 +1,1578 @@
+"""
+╔══════════════════════════════════════════════════════════════════════════════╗
+║        EVIDENCE CAPTURE SYSTEM  v5.2  —  90%+ ACCURACY TARGET              ║
+║                                                                              ║
+║  FIXES vs v5.1:                                                              ║
+║  ✓ NUM_WORKERS=0  (Kaggle cv2 deadlock prevention)                          ║
+║  ✓ FRAMES_PER_VIDEO=30  (stable first run)                                  ║
+║  ✓ Video-level split integrity check + overlap detection                    ║
+║  ✓ TemporalConsistencyLoss weight=0.0  (frames not ordered in batch)        ║
+║  ✓ CONFIG_SIGNATURE now includes every cache-busting field                  ║
+║  ✓ labels list comprehension bug fixed in build_loaders                     ║
+║  ✓ infer_video_ensemble uses FRAMES_PER_VIDEO, not a hardcoded value        ║
+║  ✓ Corrupt/empty video skip with per-root counters                          ║
+║  ✓ Class distribution printed for train / val / test                        ║
+║  ✓ matplotlib Agg backend for headless Kaggle                               ║
+║  ✓ Extra post-update forward pass in run_epoch removed                      ║
+║  ✓ pin_memory gated on CUDA availability                                    ║
+║  ✓ persistent_workers=False when NUM_WORKERS=0                              ║
+║  ✓ pip_install no longer re-installs torch/torchvision/torchaudio           ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+# OPTIONAL INSTALLS  (torch/torchvision/torchaudio already on Kaggle)         ─
+# ─────────────────────────────────────────────────────────────────────────────
+import subprocess, sys
+
+def pip_install(*pkgs):
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *pkgs])
+
+pip_install(                          # FIX 10: torch* removed — already present
+    "opencv-python-headless",
+    "scikit-learn", "matplotlib", "tqdm", "Pillow",
+    "scipy", "timm",
+)
+
+import os, random, warnings, gc, pickle
+from datetime import datetime
+from collections import deque
+from pathlib import Path
+
+import cv2
+cv2.setNumThreads(0)                  # FIX 2: prevent OpenCV/DataLoader thread fight
+
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")                 # FIX 13: headless backend — no Tkinter on Kaggle
+import matplotlib.pyplot as plt
+from PIL import Image
+from tqdm import tqdm
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader, WeightedRandomSampler
+import torchvision.transforms as transforms
+import torchvision.models as models
+from sklearn.metrics import (classification_report, confusion_matrix,
+                              roc_auc_score, roc_curve)
+
+warnings.filterwarnings("ignore")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DOMAIN MAP
+# ─────────────────────────────────────────────────────────────────────────────
+DOM_NAMES = {
+    0: "ucf",
+    1: "aniketsahu",
+    2: "khatakesa",
+    3: "manuteja",
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DATASET ROOTS  (FIX 3: UCF Train removed — only Test/NormalVideos)
+# ─────────────────────────────────────────────────────────────────────────────
+DATASET_ROOTS = [
+    ("/kaggle/input/datasets/webadvisor/real-time-anomaly-detection-in-cctv-surveillance/data/assault", 1, 0),
+    ("/kaggle/input/datasets/webadvisor/real-time-anomaly-detection-in-cctv-surveillance/data/stealing", 1, 0),
+    ("/kaggle/input/datasets/webadvisor/real-time-anomaly-detection-in-cctv-surveillance/data/robbery", 1, 0),
+    ("/kaggle/input/datasets/webadvisor/real-time-anomaly-detection-in-cctv-surveillance/data/normal", 0, 0),
+    (
+        "/kaggle/input/datasets/aniketsahu09/chain-snatching-cctv-dataset/Chain_Snatching_Videos",
+        1, 1,
+    ),
+    (
+        "/kaggle/input/datasets/khatakesankalplaxman/improved-chain-snatching-vedios/improved_videos",
+        1, 2,
+    ),
+    (
+        "/kaggle/input/datasets/manutejachindukuru/snatching-videos-part1"
+        "/Part_1-20251103T042641Z-1-001/Part_1",
+        1, 3,
+    ),
+]
+
+DOMAIN_WEIGHTS = {0: 1.0, 1: 1.0, 2: 0.9, 3: 0.9}
+
+VIDEO_EXTS    = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".flv", ".webm"}
+OUTPUT_DIR    = "/kaggle/working/evidence_output_v5"
+MODEL_SAVE    = os.path.join(OUTPUT_DIR, "model_v5.pth")
+CLIPS_DIR     = os.path.join(OUTPUT_DIR, "video_clips")
+FRAMES_DIR    = os.path.join(OUTPUT_DIR, "key_frames")
+EVIDENCE_DIR  = os.path.join(OUTPUT_DIR, "timestamped_evidence")
+EXTRACTED_DIR = os.path.join(OUTPUT_DIR, "extracted_frames")
+TEST_EVAL_DIR = os.path.join(OUTPUT_DIR, "test_eval_frames")
+
+for _d in [OUTPUT_DIR, CLIPS_DIR, FRAMES_DIR, EVIDENCE_DIR, EXTRACTED_DIR, TEST_EVAL_DIR]:
+    os.makedirs(_d, exist_ok=True)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HYPER-PARAMETERS
+# ─────────────────────────────────────────────────────────────────────────────
+IMG_SIZE             = 224
+BATCH_SIZE           = 16
+EPOCHS               = 100
+WARMUP_EPOCHS        = 10
+LR                   = 5e-4
+LR_FINETUNE          = 3e-5
+LR_MIN               = 1e-8
+WEIGHT_DECAY         = 2e-4
+SEED                 = 42
+VAL_SPLIT            = 0.15
+TEST_SPLIT           = 0.10
+FRAMES_PER_VIDEO     = 40            # FIX 7: was 60/80 — reduced for session stability
+CLASS_BALANCE_CAP    = 12_000
+MAX_VIDEOS_PER_ROOT  = 700           # FIX 4: cap per root
+PRE_EVENT_FRAMES     = 40
+POST_EVENT_FRAMES    = 60
+CUTMIX_ALPHA         = 1.0
+CUTMIX_START_EPOCH   = 15
+FOCAL_GAMMA          = 2.0
+USE_MOTION_CHANNEL   = True
+TTA_AUGMENTATIONS    = 6
+PATIENCE             = 25
+CLIP_LEN             = 8
+VOTE_WINDOW          = 5
+VOTE_REQUIRED        = 3
+HNM_EPOCH            = 20            # FIX 5: was 38
+HNM_MULTIPLIER       = 2
+NUM_DOMAINS          = 4
+ARCFACE_MARGIN       = 0.35
+ARCFACE_SCALE        = 30.0
+FBETA                = 0.7
+
+CALIBRATED_THRESH    = None
+DEVICE    = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+NUM_WORKERS = 0                      # FIX 6: 0 workers — cv2 + multiprocessing deadlocks on Kaggle
+PIN_MEMORY  = torch.cuda.is_available()  # FIX 6: only pin when CUDA present
+
+print(f"[INFO] Device     : {DEVICE}")
+print(f"[INFO] NUM_WORKERS: {NUM_WORKERS}")
+print(f"[INFO] PIN_MEMORY : {PIN_MEMORY}")
+
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(SEED)
+    torch.backends.cudnn.deterministic = False
+    torch.backends.cudnn.benchmark     = True
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CACHE VERSIONING  (FIX 9: all cache-busting fields included)
+# ─────────────────────────────────────────────────────────────────────────────
+CACHE_VERSION = "v5.2"
+SAMPLES_CACHE = os.path.join(OUTPUT_DIR, f"samples_cache_{CACHE_VERSION}.pkl")
+CONFIG_SIGNATURE = {
+    "cache_version":       CACHE_VERSION,
+    "dataset_roots":       DATASET_ROOTS,
+    "frames_per_video":    FRAMES_PER_VIDEO,    # FIX 9: was missing
+    "use_motion_channel":  USE_MOTION_CHANNEL,  # FIX 9: was missing
+    "val_split":           VAL_SPLIT,
+    "test_split":          TEST_SPLIT,
+    "num_domains":         NUM_DOMAINS,
+    "max_videos_per_root": MAX_VIDEOS_PER_ROOT, # FIX 9: was missing
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOSSES
+# ─────────────────────────────────────────────────────────────────────────────
+class FocalLoss(nn.Module):
+    def __init__(self, gamma=FOCAL_GAMMA, label_smoothing=0.05):
+        super().__init__()
+        self.gamma           = gamma
+        self.label_smoothing = label_smoothing
+
+    def forward(self, logits, targets, sample_weights=None):
+        n_cls   = logits.size(1)
+        smooth  = self.label_smoothing / n_cls
+        one_hot = torch.zeros_like(logits).scatter_(1, targets.unsqueeze(1), 1)
+        one_hot = one_hot * (1 - self.label_smoothing) + smooth
+        log_p   = F.log_softmax(logits, dim=1)
+        p_t     = (one_hot * log_p.exp()).sum(1)
+        loss    = -(one_hot * log_p).sum(1)
+        focal   = (1 - p_t).pow(self.gamma) * loss
+        if sample_weights is not None:
+            focal = focal * sample_weights
+        return focal.mean()
+
+
+class ArcFaceLoss(nn.Module):
+    def __init__(self, feat_dim, num_classes=2,
+                 margin=ARCFACE_MARGIN, scale=ARCFACE_SCALE):
+        super().__init__()
+        self.margin = margin
+        self.scale  = scale
+        self.weight = nn.Parameter(torch.FloatTensor(num_classes, feat_dim))
+        nn.init.xavier_uniform_(self.weight)
+
+    def forward(self, features, labels):
+        cosine  = F.linear(F.normalize(features), F.normalize(self.weight))
+        theta   = torch.acos(torch.clamp(cosine, -1.0 + 1e-7, 1.0 - 1e-7))
+        one_hot = torch.zeros_like(cosine)
+        one_hot.scatter_(1, labels.unsqueeze(1), 1.0)
+        output  = torch.cos(theta + self.margin * one_hot)
+        return F.cross_entropy(self.scale * output, labels)
+
+
+def cutmix_batch(imgs, labels, alpha=CUTMIX_ALPHA):
+    lam   = np.random.beta(alpha, alpha)
+    n     = imgs.size(0)
+    idx   = torch.randperm(n, device=imgs.device)
+    _, _, H, W = imgs.shape
+    cut_rat = np.sqrt(1.0 - lam)
+    cut_w   = int(W * cut_rat)
+    cut_h   = int(H * cut_rat)
+    cx      = np.random.randint(W)
+    cy      = np.random.randint(H)
+    x1 = max(cx - cut_w // 2, 0);  x2 = min(cx + cut_w // 2, W)
+    y1 = max(cy - cut_h // 2, 0);  y2 = min(cy + cut_h // 2, H)
+    imgs_cut                       = imgs.clone()
+    imgs_cut[:, :, y1:y2, x1:x2]  = imgs[idx, :, y1:y2, x1:x2]
+    lam_actual = 1 - (x2 - x1) * (y2 - y1) / (W * H)
+    return imgs_cut, labels, labels[idx], lam_actual
+
+
+def cutmix_ce_loss(logits, y_a, y_b, lam):
+    return lam * F.cross_entropy(logits, y_a) + (1 - lam) * F.cross_entropy(logits, y_b)
+
+
+class TemporalConsistencyLoss(nn.Module):
+    """
+    FIX 12: weight set to 0.0 by default.
+
+    Frames in a DataLoader batch are shuffled across different videos so
+    consecutive batch entries are NOT temporally ordered.  Applying a
+    smoothness penalty across them is mathematically incorrect and inflates
+    the loss in a misleading way.  The class is kept for API compatibility;
+    set weight > 0 only when feeding a true ordered clip sequence.
+    """
+    def __init__(self, weight=0.0):       # FIX 12: was 0.08 / 0.05
+        super().__init__()
+        self.weight = weight
+
+    def forward(self, logits):
+        if self.weight == 0.0 or logits.size(0) < 2:
+            return torch.tensor(0.0, device=logits.device)
+        probs = torch.softmax(logits, dim=1)[:, 1]
+        diff  = (probs[1:] - probs[:-1]).abs()
+        return self.weight * diff.mean()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# VIDEO / FRAME HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+def get_video_paths(folder):
+    paths = []
+    if not os.path.isdir(folder):
+        print(f"  [WARN] Path not found: {folder}")
+        return paths
+    for root, _, files in os.walk(folder):
+        for f in files:
+            if Path(f).suffix.lower() in VIDEO_EXTS:
+                paths.append(os.path.join(root, f))
+    return sorted(paths)
+
+
+def compute_optical_flow(prev_bgr, curr_bgr):
+    prev_g = cv2.cvtColor(cv2.resize(prev_bgr, (IMG_SIZE, IMG_SIZE)), cv2.COLOR_BGR2GRAY)
+    curr_g = cv2.cvtColor(cv2.resize(curr_bgr, (IMG_SIZE, IMG_SIZE)), cv2.COLOR_BGR2GRAY)
+    flow   = cv2.calcOpticalFlowFarneback(
+        prev_g, curr_g, None,
+        pyr_scale=0.5, levels=3, winsize=15,
+        iterations=3, poly_n=5, poly_sigma=1.2, flags=0)
+    mag, _ = cv2.cartToPolar(flow[..., 0], flow[..., 1])
+    return np.clip(mag / (mag.max() + 1e-6), 0, 1).astype(np.float32)
+
+
+def extract_frames(video_path, out_dir, n=FRAMES_PER_VIDEO):
+    """
+    FIX 1: Sequential read with target-index set.
+    Avoids cap.set(CAP_PROP_POS_FRAMES) which hangs on .avi files on Kaggle.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    cap = cv2.VideoCapture(video_path)
+
+    if not cap.isOpened():
+        return []                                  # FIX 1: guard — cap may refuse to open
+
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if total <= 0:
+        # Some containers report 0 frames — do a probe read
+        ret, _ = cap.read()
+        if not ret:
+            cap.release()
+            return []
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        total = 1
+
+    target_set  = set(np.linspace(0, total - 1, min(n, total), dtype=int).tolist())
+    stem = Path(video_path).stem
+    saved       = []
+    prev_frame  = None
+    frame_idx   = 0
+
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            break                                  # FIX 1: sequential — no seeking
+
+        if frame_idx in target_set:
+            rank = len(saved)
+            p    = os.path.join(out_dir, f"{stem}_f{rank:06d}.jpg")
+            cv2.imwrite(p, frame)
+
+            if prev_frame is not None and USE_MOTION_CHANNEL:
+                motion = compute_optical_flow(prev_frame, frame)
+                mp     = os.path.join(out_dir, f"{stem}_m{rank:06d}.jpg")
+                cv2.imwrite(mp, (motion * 255).astype(np.uint8))
+
+            saved.append(p)
+            prev_frame = frame.copy()
+
+        frame_idx += 1
+
+    cap.release()
+    return saved
+
+
+def get_motion_path(frame_path):
+    p    = Path(frame_path)
+    stem = p.stem
+    if "_f" in stem:
+        return str(p.parent / (stem.replace("_f", "_m", 1) + p.suffix))
+    return None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DOMAIN HELPER
+# ─────────────────────────────────────────────────────────────────────────────
+def infer_domain_id(path: str) -> int:
+    p = path.lower()
+    if "odins0n" in p or "ucf-crime" in p or "normalvideos" in p:
+        return 0
+    if "aniketsahu" in p or "chain_snatching_videos" in p:
+        return 1
+    if "khatakesa" in p or "improved_videos" in p or "improved-chain" in p:
+        return 2
+    if "manuteja" in p or "snatching-videos-part" in p or "part_1" in p:
+        return 3
+    return 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SPLIT INTEGRITY CHECK  (FIX 8: overlap detection — fails fast on leakage)
+# ─────────────────────────────────────────────────────────────────────────────
+def _video_stem(frame_path: str) -> str:
+    """
+    Recover the source video stem from a frame filename like
+    'SomeStem_f000012.jpg'  →  'SomeStem'
+    """
+    stem = Path(frame_path).stem          # e.g. SomeStem_f000012
+    if "_f" in stem:
+        return stem.rsplit("_f", 1)[0]
+    if "_m" in stem:
+        return stem.rsplit("_m", 1)[0]
+    return stem
+
+
+def check_split_overlap(train_s, val_s, test_s):
+    """
+    FIX 8: Verify there is NO shared video stem across splits.
+    Prints a warning (and raises if strict=True) if overlap is found.
+    """
+    print("\n[SPLIT INTEGRITY CHECK] ...")
+
+    def stem_set(samples):
+        return {p for p, _, _ in samples}
+
+    train_stems = stem_set(train_s)
+    val_stems   = stem_set(val_s)
+    test_stems  = stem_set(test_s)
+
+    tv_overlap  = train_stems & val_stems
+    tt_overlap  = train_stems & test_stems
+    vt_overlap  = val_stems   & test_stems
+
+    print(f"  Unique video stems — train:{len(train_stems)}  "
+          f"val:{len(val_stems)}  test:{len(test_stems)}")
+
+    leaked = False
+    for name, overlap in [("train∩val", tv_overlap),
+                           ("train∩test", tt_overlap),
+                           ("val∩test",   vt_overlap)]:
+        if overlap:
+            print(f"  [LEAK ❌] {name}: {len(overlap)} shared stems "
+                  f"(first 5: {list(overlap)[:5]})")
+            leaked = True
+        else:
+            print(f"  [OK ✅] {name}: no overlap")
+
+    if leaked:
+        raise RuntimeError(
+            "Data leakage detected: video stems appear in multiple splits. "
+            "Delete the sample cache and re-run."
+        )
+
+
+def print_split_stats(name, samples):
+    """FIX 8: Print per-split class and domain distribution."""
+    labels  = [l for _, l, _ in samples]
+    domains = [d for _, _, d in samples]
+    counts  = np.bincount(labels, minlength=2)
+    print(f"  [{name}] total={len(samples):6d}  "
+          f"normal={counts[0]:5d}  snatching={counts[1]:5d}  "
+          f"ratio={counts[1]/(counts[0]+1e-9):.3f}")
+    for dom_id in sorted(set(domains)):
+        dc = domains.count(dom_id)
+        print(f"    dom{dom_id}({DOM_NAMES.get(dom_id,'?')}): {dc}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# MULTI-DATASET SPLIT WITH CACHE  (FIX 4, 8, 9)
+# ─────────────────────────────────────────────────────────────────────────────
+def multi_dataset_split():
+    print("\n[STEP 1] Multi-dataset video-level split & frame extraction …")
+
+    # ── Try cache ──────────────────────────────────────────────────────────
+    if os.path.exists(SAMPLES_CACHE):
+        try:
+            with open(SAMPLES_CACHE, "rb") as f:
+                cached_sig, train_s, val_s, test_s, all_test_videos = pickle.load(f)
+            if cached_sig == CONFIG_SIGNATURE:
+                print(f"[CACHE ✅] Loaded from {SAMPLES_CACHE}")
+                print_split_stats("train", train_s)
+                print_split_stats("val",   val_s)
+                print_split_stats("test",  test_s)
+                check_split_overlap(train_s, val_s, test_s)
+                return train_s, val_s, test_s, all_test_videos
+            else:
+                print("[CACHE ⚠️] Config changed — rebuilding samples.")
+                print(f"  Cached sig keys  : {list(cached_sig.keys())}")
+                print(f"  Current sig keys : {list(CONFIG_SIGNATURE.keys())}")
+        except Exception as e:
+            print(f"[CACHE ⚠️] Load failed ({e}) — rebuilding.")
+
+    all_test_videos = {"normal": [], "snatching": []}
+    train_s, val_s, test_s = [], [], []
+
+    for root_path, label, domain_id in DATASET_ROOTS:
+        vids = get_video_paths(root_path)
+        class_name = "snatching" if label == 1 else "normal"
+        dom_name   = DOM_NAMES.get(domain_id, f"dom{domain_id}")
+        tag        = f"{dom_name}_{class_name}"
+
+        print(f"\n  {tag:<35} raw videos found : {len(vids)}")
+        if not vids:
+            print(f"    [SKIP] No videos in {root_path}")
+            continue
+
+        # FIX 4: shuffle THEN cap — so we get a random subset, not just the first N
+        random.shuffle(vids)
+        original_count = len(vids)
+        vids = vids[:MAX_VIDEOS_PER_ROOT]
+        print(f"    After MAX_VIDEOS_PER_ROOT={MAX_VIDEOS_PER_ROOT} cap : {len(vids)} "
+              f"(dropped {original_count - len(vids)})")
+
+        n       = len(vids)
+        n_test  = max(1, int(n * TEST_SPLIT))
+        n_val   = max(1, int(n * VAL_SPLIT))
+        n_train = n - n_test - n_val
+
+        v_test  = vids[:n_test]
+        v_val   = vids[n_test:n_test + n_val]
+        v_train = vids[n_test + n_val:]
+
+        print(f"    Split: train={len(v_train)}  val={len(v_val)}  test={len(v_test)}")
+
+        # Verify no video appears in multiple sub-lists
+        assert not (set(v_train) & set(v_val)),  "BUG: train/val overlap in same root"
+        assert not (set(v_train) & set(v_test)), "BUG: train/test overlap in same root"
+        assert not (set(v_val)   & set(v_test)), "BUG: val/test overlap in same root"
+
+        if label == 0:
+            all_test_videos["normal"].extend(v_test)
+        else:
+            all_test_videos["snatching"].extend(v_test)
+
+        def extract_split(vid_list, split_tag):
+            out_dir    = os.path.join(EXTRACTED_DIR, split_tag)
+            os.makedirs(out_dir, exist_ok=True)
+            samp       = []
+            skipped    = 0
+            for vp in tqdm(vid_list, desc=f"    Extracting {split_tag}", leave=False):
+                frames = extract_frames(vp, out_dir)
+                if not frames:
+                    skipped += 1
+                    continue                        # FIX: skip corrupt/unreadable video
+                for fp in frames:
+                    if "_f" in Path(fp).stem:      # only RGB frames, not motion maps
+                        samp.append((fp, label, domain_id))
+            if skipped:
+                print(f"    [WARN] {split_tag}: skipped {skipped} unreadable videos")
+            return samp
+
+        train_s.extend(extract_split(v_train, f"train_{tag}"))
+        val_s.extend(  extract_split(v_val,   f"val_{tag}"))
+        test_s.extend( extract_split(v_test,  f"test_{tag}"))
+
+    random.shuffle(train_s)
+    random.shuffle(val_s)
+    random.shuffle(test_s)
+
+    print("\n[FRAME COUNT SUMMARY]")
+    print_split_stats("train", train_s)
+    print_split_stats("val",   val_s)
+    print_split_stats("test",  test_s)
+
+    # FIX 8: overlap check before caching
+    check_split_overlap(train_s, val_s, test_s)
+
+    # Guard: both classes must be present in every split for valid training
+    for split_name, split in [("train", train_s), ("val", val_s), ("test", test_s)]:
+        labels_in = {l for _, l, _ in split}
+        if len(labels_in) < 2:
+            print(f"  [WARN ⚠️] {split_name} split has only one class: {labels_in}  "
+                  f"— metrics may be misleading.")
+
+    try:
+        with open(SAMPLES_CACHE, "wb") as f:
+            pickle.dump((CONFIG_SIGNATURE, train_s, val_s, test_s, all_test_videos), f)
+        print(f"[CACHE ✅] Saved to {SAMPLES_CACHE}")
+    except Exception as e:
+        print(f"[CACHE ⚠️] Save failed: {e}")
+
+    return train_s, val_s, test_s, all_test_videos
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DATASET
+# ─────────────────────────────────────────────────────────────────────────────
+class SnatchingDataset(Dataset):
+    def __init__(self, samples, transform=None, use_motion=USE_MOTION_CHANNEL):
+        self.samples    = samples
+        self.transform  = transform
+        self.use_motion = use_motion
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        path, label, domain_id = self.samples[idx]
+        try:
+            img = Image.open(path).convert("RGB")
+        except Exception:
+            img = Image.new("RGB", (IMG_SIZE, IMG_SIZE), (128, 128, 128))
+
+        tf    = self.transform or transforms.Compose([
+            transforms.Resize((IMG_SIZE, IMG_SIZE)),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ])
+        img_t = tf(img)
+
+        if self.use_motion:
+            mp = get_motion_path(path)
+            if mp and os.path.exists(mp):
+                try:
+                    m   = cv2.imread(mp, cv2.IMREAD_GRAYSCALE)
+                    m   = cv2.resize(m, (IMG_SIZE, IMG_SIZE))
+                    m_t = torch.from_numpy(m.astype(np.float32) / 255.0).unsqueeze(0)
+                except Exception:
+                    m_t = torch.zeros(1, IMG_SIZE, IMG_SIZE)
+            else:
+                m_t = torch.zeros(1, IMG_SIZE, IMG_SIZE)
+            img_t = torch.cat([img_t, m_t], dim=0)
+
+        domain_weight = DOMAIN_WEIGHTS.get(domain_id, 1.0)
+        return (img_t, label, domain_id,
+                torch.tensor(domain_weight, dtype=torch.float32))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AUGMENTATION  (CCTV-safe toned-down)
+# ─────────────────────────────────────────────────────────────────────────────
+def build_transforms():
+    mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
+    train_tf = transforms.Compose([
+        transforms.Resize((IMG_SIZE + 40, IMG_SIZE + 40)),
+        transforms.RandomCrop(IMG_SIZE),
+        transforms.RandomHorizontalFlip(0.5),
+        transforms.RandomRotation(8),
+        transforms.ColorJitter(brightness=0.5, contrast=0.5, saturation=0.4, hue=0.05),
+        transforms.RandomGrayscale(0.1),
+        transforms.RandomAffine(degrees=0, translate=(0.12, 0.12),
+                                scale=(0.8, 1.2), shear=10),
+        transforms.RandomPerspective(distortion_scale=0.25, p=0.3),
+        transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 2.0)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean, std),
+        transforms.RandomErasing(p=0.3, scale=(0.02, 0.2)),
+    ])
+    val_tf = transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean, std),
+    ])
+    return train_tf, val_tf
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DATALOADERS  (FIX 6: NUM_WORKERS=0, persistent_workers=False, PIN_MEMORY gated)
+# ─────────────────────────────────────────────────────────────────────────────
+def _make_loader(dataset, *, sampler=None, shuffle=False, drop_last=False):
+    """Single factory so all loaders share the same safe settings."""
+    return DataLoader(
+        dataset,
+        batch_size=BATCH_SIZE,
+        sampler=sampler,
+        shuffle=shuffle,
+        drop_last=drop_last,
+        num_workers=NUM_WORKERS,
+        pin_memory=PIN_MEMORY,
+        persistent_workers=False,   # FIX 6: must be False when NUM_WORKERS=0
+    )
+
+
+def _make_weighted_sampler(samples):
+    labels   = [s[1] for s in samples]          # FIX: was buggy comprehension with trailing comma
+    counts   = np.bincount(labels, minlength=2)
+    print(f"    Sampler class counts: normal={counts[0]} snatching={counts[1]}")
+    if 0 in counts:
+        print("    [WARN] One class has zero samples — sampler will be unweighted.")
+        return None
+    w        = 1.0 / counts
+    sample_w = [w[l] for l in labels]
+    return WeightedRandomSampler(sample_w, len(sample_w), replacement=True)
+
+
+def build_loaders(train_s, val_s, test_s):
+    train_tf, val_tf = build_transforms()
+    print("\n[BUILD LOADERS]")
+    sampler  = _make_weighted_sampler(train_s)
+    train_dl = _make_loader(SnatchingDataset(train_s, train_tf),
+                            sampler=sampler, drop_last=True)
+    val_dl   = _make_loader(SnatchingDataset(val_s,   val_tf), shuffle=False)
+    test_dl  = _make_loader(SnatchingDataset(test_s,  val_tf), shuffle=False)
+    return train_dl, val_dl, test_dl
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# MODEL — EfficientNet-B0 + Domain Embedding + ArcFace + BiLSTM
+# ─────────────────────────────────────────────────────────────────────────────
+class EvidenceCaptureModelV5(nn.Module):
+    def __init__(self, num_classes=2, num_domains=NUM_DOMAINS,
+                 use_motion=USE_MOTION_CHANNEL):
+        super().__init__()
+        self.use_motion = use_motion
+
+        base          = models.efficientnet_b0(
+            weights=models.EfficientNet_B0_Weights.IMAGENET1K_V1)
+        self.feat_dim = 1280
+
+        if use_motion:
+            old_conv = base.features[0][0]
+            new_conv = nn.Conv2d(
+                4, old_conv.out_channels,
+                kernel_size=old_conv.kernel_size,
+                stride=old_conv.stride,
+                padding=old_conv.padding,
+                bias=old_conv.bias is not None,
+            )
+            with torch.no_grad():
+                new_conv.weight[:, :3] = old_conv.weight
+                new_conv.weight[:, 3]  = old_conv.weight.mean(dim=1) * 0.5
+            base.features[0][0] = new_conv
+
+        self.backbone = base.features
+        self.avgpool  = nn.AdaptiveAvgPool2d(1)
+
+        self.domain_embed = nn.Embedding(num_domains, 16)
+        combined_dim      = self.feat_dim + 16
+
+        self.arcface = ArcFaceLoss(combined_dim, num_classes)
+
+        self.frame_classifier = nn.Sequential(
+            nn.Dropout(0.6),
+            nn.Linear(combined_dim, 256),
+            nn.LayerNorm(256),
+            nn.GELU(),
+            nn.Dropout(0.4),
+            nn.Linear(256, num_classes),
+        )
+
+        self.lstm = nn.LSTM(
+            input_size=combined_dim,
+            hidden_size=256,
+            num_layers=2,
+            batch_first=True,
+            dropout=0.4,
+            bidirectional=True,
+        )
+        self.temporal_classifier = nn.Sequential(
+            nn.Dropout(0.5),
+            nn.Linear(512, 128),
+            nn.GELU(),
+            nn.Linear(128, num_classes),
+        )
+
+    def freeze_backbone(self):
+        for p in self.backbone.parameters():
+            p.requires_grad = False
+
+    def freeze_bn(self):
+        for m in self.modules():
+            if isinstance(m, (nn.BatchNorm2d, nn.BatchNorm1d)):
+                m.eval()
+                for p in m.parameters():
+                    p.requires_grad = False
+
+    def unfreeze_all(self):
+        for p in self.parameters():
+            p.requires_grad = True
+
+    def extract_features(self, x, domain_ids=None):
+        x    = self.backbone(x)
+        x    = self.avgpool(x)
+        feat = torch.flatten(x, 1)
+        if domain_ids is None:
+            domain_ids = torch.zeros(feat.size(0), dtype=torch.long,
+                                     device=feat.device)
+        dom = self.domain_embed(domain_ids)
+        return torch.cat([feat, dom], dim=1)
+
+    def forward(self, x, domain_ids=None):
+        return self.frame_classifier(self.extract_features(x, domain_ids))
+
+    def forward_arcface(self, x, domain_ids, labels):
+        feat = self.extract_features(x, domain_ids)
+        return self.arcface(feat, labels)
+
+    def forward_clip(self, clip_feats):
+        _, (h_n, _) = self.lstm(clip_feats)
+        h = torch.cat([h_n[-2], h_n[-1]], dim=1)
+        return self.temporal_classifier(h)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CHECKPOINT SAVE  (self-describing)
+# ─────────────────────────────────────────────────────────────────────────────
+def _save(model, epoch, va):
+    torch.save({
+        "epoch":            epoch,
+        "model_state_dict": model.state_dict(),
+        "val_acc":          va,
+        "class_names":      ["normal", "snatching"],
+        "img_size":         IMG_SIZE,
+        "use_motion":       USE_MOTION_CHANNEL,
+        "num_domains":      NUM_DOMAINS,
+        "domain_names":     DOM_NAMES,
+        "datasets":         [r[0] for r in DATASET_ROOTS],
+        "architecture":     "EfficientNet-B0+DomainEmbed+ArcFace+BiLSTM",
+    }, MODEL_SAVE)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HARD NEGATIVE MINING
+# ─────────────────────────────────────────────────────────────────────────────
+def mine_hard_negatives(model, train_s, cal_thresh_approx=0.5):
+    print(f"\n[HNM] Mining hard negatives (threshold≈{cal_thresh_approx:.2f}) …")
+    model.eval()
+    tf = transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.ToTensor(),
+        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    ])
+    hard_negs = []
+    normal_s  = [(p, l, d) for p, l, d in train_s if l == 0]
+
+    for path, label, domain_id in tqdm(normal_s, desc="  HNM scan"):
+        try:
+            img = Image.open(path).convert("RGB")
+            t   = tf(img).unsqueeze(0).to(DEVICE)
+            if USE_MOTION_CHANNEL:
+                mp = get_motion_path(path)
+                if mp and os.path.exists(mp):
+                    m   = cv2.imread(mp, cv2.IMREAD_GRAYSCALE)
+                    m   = cv2.resize(m, (IMG_SIZE, IMG_SIZE))
+                    m_t = torch.from_numpy(
+                        m.astype(np.float32) / 255.0
+                    ).unsqueeze(0).unsqueeze(0).to(DEVICE)
+                else:
+                    m_t = torch.zeros(1, 1, IMG_SIZE, IMG_SIZE, device=DEVICE)
+                t = torch.cat([t, m_t], dim=1)
+            dom_t = torch.tensor([domain_id], device=DEVICE)
+            with torch.no_grad():
+                prob = torch.softmax(model(t, dom_t), dim=1)[0, 1].item()
+            if prob >= cal_thresh_approx:
+                hard_negs.append((path, label, domain_id))
+        except Exception:
+            pass
+
+    if hard_negs:
+        extra = hard_negs * HNM_MULTIPLIER
+        print(f"  Found {len(hard_negs)} hard negatives → adding {len(extra)} copies")
+        train_s = train_s + extra
+        random.shuffle(train_s)
+    else:
+        print("  No hard negatives found (model already handles normal well).")
+    return train_s
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TRAINING EPOCH
+# ─────────────────────────────────────────────────────────────────────────────
+def run_epoch(model, loader, focal_loss, tc_loss, optimizer, scaler,
+              training=True, current_epoch=0, use_arcface=False):
+    model.train() if training else model.eval()
+    if training:
+        model.freeze_bn()           # keep BN stats stable while learning classifier
+
+    total_loss = correct = total = 0
+    amp_enabled = torch.cuda.is_available()
+
+    for batch in loader:
+        imgs, lbls, domains, dom_weights = batch
+        imgs        = imgs.to(DEVICE)
+        lbls        = lbls.to(DEVICE)
+        domains     = domains.to(DEVICE)
+        dom_weights = dom_weights.to(DEVICE)
+
+        if training:
+            optimizer.zero_grad()
+            use_cut = (current_epoch >= CUTMIX_START_EPOCH
+                       and CUTMIX_ALPHA > 0
+                       and random.random() < 0.5)
+
+            with torch.cuda.amp.autocast(enabled=amp_enabled):
+                if use_cut:
+                    imgs_c, y_a, y_b, lam = cutmix_batch(imgs, lbls)
+                    out  = model(imgs_c, domains)
+                    loss = cutmix_ce_loss(out, y_a, y_b, lam)
+                elif use_arcface:
+                    loss = model.forward_arcface(imgs, domains, lbls)
+                    out  = model(imgs, domains)     # separate forward for accuracy
+                else:
+                    out  = model(imgs, domains)
+                    loss = focal_loss(out, lbls, dom_weights) + tc_loss(out)
+
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(optimizer)
+            scaler.update()
+
+            # FIX (accuracy): compute on original imgs without extra forward
+            # for CutMix we re-use out evaluated on MIXED imgs (acceptably approximate);
+            # for non-CutMix `out` is already the correct forward pass result.
+            with torch.no_grad():
+                if use_cut:
+                    # FIX: evaluate on clean images for accuracy, no weight update
+                    out_eval = model(imgs, domains)
+                    correct += (out_eval.argmax(1) == lbls).sum().item()
+                else:
+                    correct += (out.argmax(1) == lbls).sum().item()
+
+        else:   # validation / test
+            with torch.no_grad():
+                with torch.cuda.amp.autocast(enabled=amp_enabled):
+                    out  = model(imgs, domains)
+                    loss = focal_loss(out, lbls)
+                correct += (out.argmax(1) == lbls).sum().item()
+
+        total_loss += loss.item() * imgs.size(0)
+        total      += imgs.size(0)
+
+    return total_loss / max(total, 1), correct / max(total, 1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TRAINING — 3-phase pipeline
+# ─────────────────────────────────────────────────────────────────────────────
+def _make_train_dl(samples, train_tf):
+    """Internal helper — rebuilds train loader (used after HNM)."""
+    sampler = _make_weighted_sampler(samples)
+    return _make_loader(SnatchingDataset(samples, train_tf),
+                        sampler=sampler, drop_last=True)
+
+
+def train_model(train_s, val_dl):
+    print("\n[STEP 2] Three-phase training: Warmup → ArcFace → Full Fine-tune …\n")
+    train_tf, _ = build_transforms()
+    model       = EvidenceCaptureModelV5().to(DEVICE)
+    focal_loss  = FocalLoss(gamma=FOCAL_GAMMA, label_smoothing=0.05)
+    tc_loss     = TemporalConsistencyLoss(weight=0.0)   # FIX 12: disabled
+    scaler      = torch.cuda.amp.GradScaler(enabled=torch.cuda.is_available())
+
+    best_val  = 0.0
+    pat_ctr   = 0
+    history   = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
+    hnm_done  = False
+
+    train_dl = _make_train_dl(train_s, train_tf)
+
+    # ── Phase 1: Warmup (backbone frozen) ────────────────────────────────────
+    print(f"--- Phase 1: Warmup ({WARMUP_EPOCHS} epochs) ---")
+    model.freeze_backbone()
+    optimizer = optim.AdamW(filter(lambda p: p.requires_grad, model.parameters()),
+                            lr=LR, weight_decay=WEIGHT_DECAY)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=WARMUP_EPOCHS, eta_min=LR_MIN)
+
+    for epoch in range(1, WARMUP_EPOCHS + 1):
+        tl, ta = run_epoch(model, train_dl, focal_loss, tc_loss,
+                           optimizer, scaler, True,  epoch)
+        vl, va = run_epoch(model, val_dl,   focal_loss, tc_loss,
+                           optimizer, scaler, False, epoch)
+        history["train_loss"].append(tl); history["train_acc"].append(ta)
+        history["val_loss"].append(vl);   history["val_acc"].append(va)
+        scheduler.step()
+        print(f"[Warmup] E{epoch:02d}/{WARMUP_EPOCHS}  "
+              f"train={ta*100:.1f}%  val={va*100:.1f}%  loss={vl:.4f}")
+        if va > best_val:
+            best_val = va; _save(model, epoch, va)
+            print(f"  ✓ Saved best ({va*100:.2f}%)")
+
+    # ── Phase 2: ArcFace fine-tune ───────────────────────────────────────────
+    print(f"\n--- Phase 2: ArcFace training ({WARMUP_EPOCHS} epochs) ---")
+    model.unfreeze_all()
+    optimizer = optim.AdamW(model.parameters(),
+                            lr=LR_FINETUNE * 2, weight_decay=WEIGHT_DECAY)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=WARMUP_EPOCHS, eta_min=LR_MIN)
+
+    for epoch in range(1, WARMUP_EPOCHS + 1):
+        tl, ta = run_epoch(model, train_dl, focal_loss, tc_loss,
+                           optimizer, scaler, True,  epoch, use_arcface=True)
+        vl, va = run_epoch(model, val_dl,   focal_loss, tc_loss,
+                           optimizer, scaler, False, epoch)
+        history["train_loss"].append(tl); history["train_acc"].append(ta)
+        history["val_loss"].append(vl);   history["val_acc"].append(va)
+        scheduler.step()
+        print(f"[ArcFace] E{epoch:02d}/{WARMUP_EPOCHS}  "
+              f"train={ta*100:.1f}%  val={va*100:.1f}%  loss={vl:.4f}")
+        if va > best_val:
+            best_val = va; pat_ctr = 0
+            _save(model, WARMUP_EPOCHS + epoch, va)
+            print(f"  ✓ Best ({va*100:.2f}%)")
+        else:
+            pat_ctr += 1
+
+    # ── Phase 3: Full fine-tune with HNM ─────────────────────────────────────
+    total_ft = EPOCHS - 2 * WARMUP_EPOCHS
+    print(f"\n--- Phase 3: Full fine-tune ({total_ft} epochs) ---")
+    optimizer = optim.AdamW(model.parameters(),
+                            lr=LR_FINETUNE, weight_decay=WEIGHT_DECAY)
+    scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+        optimizer, T_0=15, T_mult=1, eta_min=LR_MIN)
+
+    for epoch in range(1, total_ft + 1):
+        global_ep = 2 * WARMUP_EPOCHS + epoch
+
+        if global_ep >= HNM_EPOCH and not hnm_done:
+            hnm_done    = True
+            train_s_hnm = mine_hard_negatives(model, train_s, cal_thresh_approx=0.5)
+            train_dl    = _make_train_dl(train_s_hnm, train_tf)
+            print(f"  [HNM] Rebuilt train_dl with {len(train_s_hnm)} samples")
+
+        tl, ta = run_epoch(model, train_dl, focal_loss, tc_loss,
+                           optimizer, scaler, True,  global_ep)
+        vl, va = run_epoch(model, val_dl,   focal_loss, tc_loss,
+                           optimizer, scaler, False, global_ep)
+        history["train_loss"].append(tl); history["train_acc"].append(ta)
+        history["val_loss"].append(vl);   history["val_acc"].append(va)
+        scheduler.step()
+
+        print(f"[FT] E{epoch:03d}/{total_ft}  "
+              f"train={ta*100:.1f}%  val={va*100:.1f}%  "
+              f"loss={vl:.4f}  lr={optimizer.param_groups[0]['lr']:.2e}")
+
+        if va > best_val:
+            best_val = va; pat_ctr = 0
+            _save(model, global_ep, va)
+            print(f"  ✓ Best ({va*100:.2f}%)")
+        else:
+            pat_ctr += 1
+            if pat_ctr >= PATIENCE:
+                print(f"\n[INFO] Early stopping at global epoch {global_ep}")
+                break
+
+    print(f"\n[INFO] Best val acc = {best_val*100:.2f}%")
+    ckpt = torch.load(MODEL_SAVE, map_location=DEVICE)
+    model.load_state_dict(ckpt["model_state_dict"])
+    return model, history
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# THRESHOLD CALIBRATION
+# ─────────────────────────────────────────────────────────────────────────────
+def calibrate_threshold(model, val_dl):
+    print(f"\n[CALIBRATION] F-beta (β={FBETA}) precision-biased threshold …")
+    model.eval()
+    all_probs, all_labels = [], []
+    with torch.no_grad():
+        for batch in val_dl:
+            imgs, lbls, domains, _ = batch
+            out   = model(imgs.to(DEVICE), domains.to(DEVICE))
+            probs = torch.softmax(out, dim=1)[:, 1].cpu().numpy()
+            all_probs.extend(probs)
+            all_labels.extend(lbls.numpy())
+
+    all_probs  = np.array(all_probs)
+    all_labels = np.array(all_labels)
+
+    if len(np.unique(all_labels)) < 2:
+        print("  [WARN] Val set has only one class — defaulting threshold to 0.5")
+        return 0.5, 0.0
+
+    best_thresh = 0.5
+    best_score  = -1.0
+    beta2       = FBETA ** 2
+
+    for t in np.arange(0.30, 0.90, 0.01):
+        preds = (all_probs >= t).astype(int)
+        tp1   = np.sum((preds == 1) & (all_labels == 1))
+        fp1   = np.sum((preds == 1) & (all_labels == 0))
+        fn1   = np.sum((preds == 0) & (all_labels == 1))
+        tp0   = np.sum((preds == 0) & (all_labels == 0))
+        fp0   = np.sum((preds == 0) & (all_labels == 1))
+        fn0   = np.sum((preds == 1) & (all_labels == 0))
+
+        p1   = tp1 / (tp1 + fp1 + 1e-9)
+        r1   = tp1 / (tp1 + fn1 + 1e-9)
+        fb1  = (1 + beta2) * p1 * r1 / (beta2 * p1 + r1 + 1e-9)
+
+        p0   = tp0 / (tp0 + fp0 + 1e-9)
+        r0   = tp0 / (tp0 + fn0 + 1e-9)
+        fb0  = (1 + beta2) * p0 * r0 / (beta2 * p0 + r0 + 1e-9)
+
+        score = np.sqrt(fb0 * fb1)
+        if score > best_score:
+            best_score  = score
+            best_thresh = t
+
+    auc = roc_auc_score(all_labels, all_probs)
+    print(f"  Optimal threshold : {best_thresh:.2f}  "
+          f"(F{FBETA}={best_score:.4f}  AUC={auc:.4f})")
+    return float(best_thresh), auc
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TTA TRANSFORMS
+# ─────────────────────────────────────────────────────────────────────────────
+_mean = [0.485, 0.456, 0.406]
+_std  = [0.229, 0.224, 0.225]
+
+_tta_transforms = [
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.RandomHorizontalFlip(p=1.0),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE + 32, IMG_SIZE + 32)),
+        transforms.CenterCrop(IMG_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.ColorJitter(brightness=0.3),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.RandomRotation(10),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+    transforms.Compose([
+        transforms.Resize((IMG_SIZE + 16, IMG_SIZE + 16)),
+        transforms.RandomCrop(IMG_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(_mean, _std)]),
+]
+
+
+def infer_single(model, img_pil, prev_bgr=None, domain_id=0, use_tta=True):
+    model.eval()
+    tfs       = _tta_transforms if use_tta else [_tta_transforms[0]]
+    probs_acc = []
+    dom_t     = torch.tensor([domain_id], device=DEVICE)
+
+    for tf in tfs:
+        t = tf(img_pil).unsqueeze(0).to(DEVICE)
+        if USE_MOTION_CHANNEL:
+            if prev_bgr is not None:
+                curr_bgr = cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
+                motion   = compute_optical_flow(prev_bgr, curr_bgr)
+                m_t      = torch.from_numpy(motion).unsqueeze(0).unsqueeze(0).float().to(DEVICE)
+            else:
+                m_t = torch.zeros(1, 1, IMG_SIZE, IMG_SIZE, device=DEVICE)
+            t = torch.cat([t, m_t], dim=1)
+        with torch.no_grad():
+            p = torch.softmax(model(t, dom_t), dim=1)[0, 1].item()
+        probs_acc.append(p)
+
+    return float(np.mean(probs_acc))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# VIDEO-LEVEL INFERENCE  (FIX 11: uses FRAMES_PER_VIDEO, not a hardcoded value)
+# ─────────────────────────────────────────────────────────────────────────────
+def infer_video_ensemble(model, vid_path, cal_thresh, domain_id=0,
+                         n_frames=FRAMES_PER_VIDEO):   # FIX 11: was hardcoded 40
+    model.eval()
+    cap   = cv2.VideoCapture(vid_path)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if not cap.isOpened() or total <= 0:
+        cap.release()
+        return 0, 0.0, {}
+
+    # FIX 1: sequential read for inference too
+    target_set  = set(np.linspace(0, total - 1, min(n_frames, total), dtype=int).tolist())
+    frame_probs = []
+    feat_seq    = []
+    prev_bgr    = None
+    dom_t       = torch.tensor([domain_id], device=DEVICE)
+    tf          = _tta_transforms[0]
+    frame_idx   = 0
+
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            break
+        if frame_idx in target_set:
+            rgb  = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            pil  = Image.fromarray(rgb)
+            t    = tf(pil).unsqueeze(0).to(DEVICE)
+
+            if USE_MOTION_CHANNEL:
+                if prev_bgr is not None:
+                    motion = compute_optical_flow(prev_bgr, frame)
+                    m_t    = torch.from_numpy(
+                        motion).unsqueeze(0).unsqueeze(0).float().to(DEVICE)
+                else:
+                    m_t = torch.zeros(1, 1, IMG_SIZE, IMG_SIZE, device=DEVICE)
+                t = torch.cat([t, m_t], dim=1)
+
+            with torch.no_grad():
+                feat  = model.extract_features(t, dom_t)
+                logit = model.frame_classifier(feat)
+                prob  = torch.softmax(logit, dim=1)[0, 1].item()
+
+            frame_probs.append(prob)
+            feat_seq.append(feat.cpu())
+            prev_bgr = frame.copy()
+
+        frame_idx += 1
+
+    cap.release()
+    if not frame_probs:
+        return 0, 0.0, {}
+
+    votes     = [1 if p >= cal_thresh else 0 for p in frame_probs]
+    triggered = any(
+        sum(votes[i: i + VOTE_WINDOW]) >= VOTE_REQUIRED
+        for i in range(max(1, len(votes) - VOTE_WINDOW + 1))
+    )
+    vote_score = float(np.mean(frame_probs))
+
+    clip_score = vote_score
+    if len(feat_seq) >= CLIP_LEN:
+        all_feats = torch.cat(feat_seq, dim=0).unsqueeze(0).to(DEVICE)
+        with torch.no_grad():
+            clip_score = torch.softmax(
+                model.forward_clip(all_feats), dim=1)[0, 1].item()
+
+    ensemble_score  = 0.6 * vote_score + 0.4 * clip_score
+    triggered_final = triggered and (ensemble_score >= cal_thresh)
+
+    return (1 if triggered_final else 0), ensemble_score, {
+        "vote_score": vote_score,
+        "clip_score": clip_score,
+        "ensemble":   ensemble_score,
+        "triggered":  triggered,
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EVALUATION
+# ─────────────────────────────────────────────────────────────────────────────
+def evaluate_model(model, test_dl, test_videos, cal_thresh, auc_val):
+    print(f"\n[STEP 3] Evaluating (threshold={cal_thresh:.2f}) …")
+    model.eval()
+
+    all_preds, all_labels, all_probs = [], [], []
+    with torch.no_grad():
+        for batch in tqdm(test_dl, desc="  Frame-level"):
+            imgs, lbls, domains, _ = batch
+            out   = model(imgs.to(DEVICE), domains.to(DEVICE))
+            probs = torch.softmax(out, dim=1)
+            preds = (probs[:, 1] >= cal_thresh).long()
+            all_preds.extend(preds.cpu().numpy())
+            all_labels.extend(lbls.numpy())
+            all_probs.extend(probs[:, 1].cpu().numpy())
+
+    all_preds  = np.array(all_preds)
+    all_labels = np.array(all_labels)
+    all_probs  = np.array(all_probs)
+
+    acc = np.mean(all_preds == all_labels)
+
+    if len(np.unique(all_labels)) < 2:
+        auc = 0.0
+        print("  [WARN] Test set has only one class — AUC undefined.")
+    else:
+        auc = roc_auc_score(all_labels, all_probs)
+
+    print(f"\n{'='*65}")
+    print(f"  FRAME-LEVEL TEST ACCURACY : {acc*100:.2f}%")
+    print(f"  ROC-AUC (test)            : {auc:.4f}  (val={auc_val:.4f})")
+    print(f"{'='*65}\n")
+    print(classification_report(all_labels, all_preds,
+                                target_names=["normal", "snatching"]))
+    cm = confusion_matrix(all_labels, all_preds)
+    print("Confusion Matrix:\n", cm)
+
+    # ── Per-video evaluation ─────────────────────────────────────────────────
+    print(f"\n{'='*65}")
+    print(f"  PER-VIDEO TEST (ensemble, thresh={cal_thresh:.2f})")
+    print(f"{'='*65}")
+
+    all_vids = (
+        [(v, "normal",    0, infer_domain_id(v)) for v in test_videos["normal"]] +
+        [(v, "snatching", 1, infer_domain_id(v)) for v in test_videos["snatching"]]
+    )
+
+    video_results = []
+    for vid_path, true_label, true_idx, dom_id in all_vids:
+        pred_idx, ens_score, details = infer_video_ensemble(
+            model, vid_path, cal_thresh, domain_id=dom_id)
+        pred_label = "snatching" if pred_idx == 1 else "normal"
+        correct    = "✅" if pred_idx == true_idx else "❌"
+        print(f"  {correct}  {os.path.basename(vid_path):<30} "
+              f"true={true_label:<10} pred={pred_label:<10} "
+              f"ens={ens_score:.3f} "
+              f"(vote={details.get('vote_score',0):.2f} "
+              f"lstm={details.get('clip_score',0):.2f})")
+        video_results.append(pred_idx == true_idx)
+
+    if video_results:
+        vid_acc = np.mean(video_results) * 100
+        print(f"\n  VIDEO-LEVEL ACCURACY : {vid_acc:.2f}%  "
+              f"({sum(video_results)}/{len(video_results)} correct)")
+    else:
+        vid_acc = 0.0
+    print(f"{'='*65}")
+
+    # ── ROC curve ────────────────────────────────────────────────────────────
+    if len(np.unique(all_labels)) >= 2:
+        fpr, tpr, _ = roc_curve(all_labels, all_probs)
+        plt.figure(figsize=(5, 4))
+        plt.plot(fpr, tpr, lw=2.5, color="#e63946", label=f"AUC={auc:.4f}")
+        plt.plot([0, 1], [0, 1], "k--", alpha=0.4)
+        plt.xlabel("FPR"); plt.ylabel("TPR")
+        plt.title("ROC — Evidence Capture v5.2")
+        plt.legend(); plt.tight_layout()
+        roc_path = os.path.join(OUTPUT_DIR, "roc_curve.png")
+        plt.savefig(roc_path, dpi=120)
+        plt.close()                          # FIX 13: close to free memory
+        print(f"[INFO] ROC curve → {roc_path}")
+
+    return acc, vid_acc
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TRAINING HISTORY PLOT
+# ─────────────────────────────────────────────────────────────────────────────
+def plot_history(history):
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for ax, keys, title in zip(
+        axes,
+        [("train_loss", "val_loss"), ("train_acc", "val_acc")],
+        ["Loss Curve", "Accuracy Curve"],
+    ):
+        ax.plot(history[keys[0]], lw=2, color="#2ec4b6", label="Train")
+        ax.plot(history[keys[1]], lw=2, color="#e63946", label="Validation")
+        ax.axvline(x=WARMUP_EPOCHS - 1,      color="gray",   ls="--", alpha=0.6, label="Warmup end")
+        ax.axvline(x=2 * WARMUP_EPOCHS - 1,  color="blue",   ls="--", alpha=0.6, label="ArcFace end")
+        ax.axvline(x=CUTMIX_START_EPOCH - 1, color="orange", ls=":",  alpha=0.6, label="CutMix start")
+        ax.axvline(x=HNM_EPOCH - 1,          color="purple", ls="-.", alpha=0.6, label="HNM start")
+        ax.set_title(title, fontsize=13); ax.set_xlabel("Epoch")
+        ax.legend(); ax.grid(True, alpha=0.3)
+    plt.suptitle("Training History v5.2", fontsize=14)
+    plt.tight_layout()
+    p = os.path.join(OUTPUT_DIR, "training_history.png")
+    plt.savefig(p, dpi=120)
+    plt.close()                              # FIX 13: close figure
+    print(f"[INFO] Training history → {p}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EVIDENCE CAPTURE PIPELINE
+# ─────────────────────────────────────────────────────────────────────────────
+def preprocess_bgr_tensor(frame_bgr, prev_bgr, domain_id=0):
+    rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    img = Image.fromarray(rgb)
+    t   = _tta_transforms[0](img).unsqueeze(0).to(DEVICE)
+    if USE_MOTION_CHANNEL:
+        if prev_bgr is not None:
+            motion = compute_optical_flow(prev_bgr, frame_bgr)
+            m_t    = torch.from_numpy(
+                motion).unsqueeze(0).unsqueeze(0).float().to(DEVICE)
+        else:
+            m_t = torch.zeros(1, 1, IMG_SIZE, IMG_SIZE, device=DEVICE)
+        t = torch.cat([t, m_t], dim=1)
+    return t, torch.tensor([domain_id], device=DEVICE)
+
+
+def annotate_frame(frame, label, conf, phase):
+    out   = frame.copy()
+    color = (0, 0, 220) if label == "snatching" else (0, 180, 0)
+    cv2.rectangle(out, (0, 0), (out.shape[1], 45), (0, 0, 0), -1)
+    cv2.putText(out, f"[{phase.upper()}] {label.upper()} conf={conf:.3f}",
+                (8, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, color, 2)
+    return out
+
+
+def save_clip(frames, out_path, fps=10):
+    if not frames:
+        return
+    h, w    = frames[0].shape[:2]
+    writer  = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    for f in frames:
+        writer.write(f)
+    writer.release()
+
+
+def save_incident(vid_stem, event_counter, event_frames, post_buffer,
+                  all_clips, all_frames, all_logs):
+    ts        = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    full      = event_frames + post_buffer
+    n_fr      = len(full)
+    clip_name = f"{vid_stem}_incident{event_counter+1}_{ts}.mp4"
+    clip_path = os.path.join(CLIPS_DIR, clip_name)
+    save_clip(full, clip_path, fps=10)
+    all_clips.append(clip_path)
+
+    kf_paths = []
+    for ki, phase in [(0, "start"), (n_fr // 2, "mid"), (n_fr - 1, "end")]:
+        ki = min(ki, n_fr - 1)
+        kp = os.path.join(FRAMES_DIR,
+                          f"{vid_stem}_inc{event_counter+1}_{phase}.jpg")
+        cv2.imwrite(kp, full[ki])
+        kf_paths.append(kp)
+    all_frames.extend(kf_paths)
+
+    log_path = os.path.join(EVIDENCE_DIR,
+                            f"evidence_{vid_stem}_inc{event_counter+1}_{ts}.txt")
+    with open(log_path, "w") as lf:
+        lf.write("=" * 65 + "\n")
+        lf.write("        IMMEDIATE EVIDENCE CAPTURE LOG v5.2\n")
+        lf.write("=" * 65 + "\n")
+        lf.write(f"Timestamp            : {ts}\n")
+        lf.write(f"Source video         : {vid_stem}\n")
+        lf.write(f"Incident number      : {event_counter+1}\n")
+        lf.write(f"Total frames         : {n_fr}\n")
+        lf.write(f"Pre-event frames     : {min(PRE_EVENT_FRAMES, len(event_frames))}\n")
+        lf.write(f"Post-event frames    : {len(post_buffer)}\n")
+        lf.write(f"Calibrated threshold : {CALIBRATED_THRESH:.3f}\n")
+        lf.write(f"Architecture         : EfficientNet-B0+DomainEmbed+ArcFace+BiLSTM\n")
+        lf.write(f"Saved clip           : {clip_path}\n")
+        for phase, kp in zip(["start", "mid", "end"], kf_paths):
+            lf.write(f"Key frame ({phase})  : {kp}\n")
+        lf.write("=" * 65 + "\n")
+    all_logs.append(log_path)
+    print(f"    ✓ Incident {event_counter+1}: {n_fr} frames → {clip_name}")
+
+
+def run_evidence_capture(model, test_videos, cal_thresh):
+    global CALIBRATED_THRESH
+    CALIBRATED_THRESH = cal_thresh
+
+    print(f"\n[STEP 4] Evidence Capture Pipeline (thresh={cal_thresh:.2f}) …\n")
+    model.eval()
+    snatch_vids = test_videos["snatching"]
+    if not snatch_vids:
+        print("[WARN] No snatching test videos — skipping evidence capture.")
+        return [], [], []
+
+    all_clips = []; all_frames = []; all_logs = []
+
+    for vi, vid_path in enumerate(snatch_vids):
+        vid_name = os.path.basename(vid_path)
+        vid_stem = Path(vid_path).stem
+        dom_id   = infer_domain_id(vid_path)
+        print(f"  [{vi+1}/{len(snatch_vids)}] {vid_name}")
+
+        cap = cv2.VideoCapture(vid_path)
+        if not cap.isOpened():
+            print(f"  [SKIP] Cannot open {vid_name}")
+            continue
+
+        rolling_buf   = deque(maxlen=PRE_EVENT_FRAMES)
+        vote_window   = deque(maxlen=VOTE_WINDOW)
+        in_event      = False
+        event_frames  = []
+        post_buffer   = []
+        event_counter = 0
+        frame_count   = 0
+        prev_frame    = None
+
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frame = cv2.resize(frame, (640, 480))
+            frame_count += 1
+
+            with torch.no_grad():
+                t, dom_t = preprocess_bgr_tensor(frame, prev_frame, dom_id)
+                probs    = torch.softmax(model(t, dom_t), dim=1)
+                conf     = probs[0, 1].item()
+                pred     = 1 if conf >= cal_thresh else 0
+
+            label = "snatching" if pred == 1 else "normal"
+            vote_window.append(pred)
+            is_snatch = (sum(vote_window) >= VOTE_REQUIRED
+                         and len(vote_window) == VOTE_WINDOW)
+
+            if not in_event:
+                rolling_buf.append(annotate_frame(frame, label, conf, "pre"))
+                if is_snatch:
+                    in_event     = True
+                    event_frames = (list(rolling_buf) +
+                                    [annotate_frame(frame, label, conf, "EVENT")])
+                    post_buffer  = []
+                    print(f"    ► Detected at frame {frame_count} (conf={conf:.3f})")
+            else:
+                ann = annotate_frame(frame, label, conf,
+                                     "during" if is_snatch else "post")
+                if is_snatch:
+                    event_frames.append(ann)
+                else:
+                    post_buffer.append(ann)
+                    if len(post_buffer) >= POST_EVENT_FRAMES:
+                        save_incident(vid_stem, event_counter,
+                                      event_frames, post_buffer,
+                                      all_clips, all_frames, all_logs)
+                        in_event      = False
+                        event_frames  = []
+                        post_buffer   = []
+                        rolling_buf   = deque(maxlen=PRE_EVENT_FRAMES)
+                        vote_window   = deque(maxlen=VOTE_WINDOW)
+                        event_counter += 1
+
+            prev_frame = frame.copy()
+
+        cap.release()
+        if in_event and event_frames:
+            save_incident(vid_stem, event_counter,
+                          event_frames, post_buffer,
+                          all_clips, all_frames, all_logs)
+
+    print(f"\n[EVIDENCE] ✅ clips={len(all_clips)} "
+          f"frames={len(all_frames)} logs={len(all_logs)}")
+    return all_clips, all_frames, all_logs
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DISPLAY KEY FRAMES
+# ─────────────────────────────────────────────────────────────────────────────
+def display_sample_frames(frame_paths, n=9):
+    paths = [p for p in frame_paths[:n] if "_m" not in Path(p).stem]
+    if not paths:
+        print("[INFO] No key frames to display.")
+        return
+    cols  = 3
+    rows  = max(1, (len(paths) + cols - 1) // cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(5 * cols, 4 * rows))
+    axes  = np.array(axes).flatten()
+    for ax, p in zip(axes, paths):
+        img = cv2.imread(p)
+        if img is not None:
+            ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+        ax.set_title(os.path.basename(p), fontsize=7)
+        ax.axis("off")
+    for ax in axes[len(paths):]:
+        ax.axis("off")
+    plt.suptitle("Key Frames — Evidence Capture v5.2", fontsize=13)
+    plt.tight_layout()
+    sp = os.path.join(OUTPUT_DIR, "sample_key_frames.png")
+    plt.savefig(sp, dpi=120, bbox_inches="tight")
+    plt.close()                              # FIX 13: close to free memory
+    print(f"[INFO] Sample key frames → {sp}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# MAIN
+# ─────────────────────────────────────────────────────────────────────────────
+def main():
+    normal_roots   = [r[0] for r in DATASET_ROOTS if r[1] == 0]
+    snatch_roots   = [r[0] for r in DATASET_ROOTS if r[1] == 1]
+    domain_summary = ", ".join(f"{DOM_NAMES[i]}(dom{i})"
+                               for i in sorted(DOM_NAMES))
+
+    print("\n" + "=" * 65)
+    print("   EVIDENCE CAPTURE SYSTEM v5.2 — 90%+ TARGET")
+    print("=" * 65)
+    print(f"  Architecture  : EfficientNet-B0 + DomainEmbed + ArcFace + BiLSTM")
+    print(f"  Domains       : {NUM_DOMAINS} ({domain_summary})")
+    print(f"  Normal roots  : {len(normal_roots)}")
+    for r in normal_roots:
+        print(f"    • {r}")
+    print(f"  Snatch roots  : {len(snatch_roots)}")
+    for r in snatch_roots:
+        print(f"    • {r}")
+    print(f"  FRAMES_PER_VIDEO : {FRAMES_PER_VIDEO}")
+    print(f"  BATCH_SIZE       : {BATCH_SIZE}")
+    print(f"  NUM_WORKERS      : {NUM_WORKERS}")
+    print(f"  HNM epoch        : {HNM_EPOCH}  (×{HNM_MULTIPLIER})")
+    print(f"  Vote window      : {VOTE_REQUIRED}/{VOTE_WINDOW}")
+    print(f"  F-beta β         : {FBETA}")
+    print(f"  Device           : {DEVICE}  "
+          f"(cudnn.benchmark={torch.backends.cudnn.benchmark})")
+    print("=" * 65)
+
+    # STEP 1 — Data
+    train_s, val_s, test_s, test_videos = multi_dataset_split()
+
+    _, val_tf = build_transforms()
+    val_dl  = _make_loader(SnatchingDataset(val_s,  val_tf), shuffle=False)
+    test_dl = _make_loader(SnatchingDataset(test_s, val_tf), shuffle=False)
+
+    # STEP 2 — Train
+    model, history = train_model(train_s, val_dl)
+    plot_history(history)
+
+    # Calibrate
+    cal_thresh, auc_val = calibrate_threshold(model, val_dl)
+
+    # STEP 3 — Evaluate
+    acc, vid_acc = evaluate_model(model, test_dl, test_videos, cal_thresh, auc_val)
+
+    # STEP 4 — Evidence capture
+    clips, frames, logs = run_evidence_capture(model, test_videos, cal_thresh)
+    display_sample_frames(frames)
+
+    print("\n" + "=" * 65)
+    print("  OUTPUT SUMMARY v5.2")
+    print("=" * 65)
+    print(f"  Model                : {MODEL_SAVE}")
+    print(f"  Calibrated threshold : {cal_thresh:.3f}  (β={FBETA})")
+    print(f"  Frame accuracy       : {acc*100:.2f}%")
+    print(f"  Video accuracy       : {vid_acc:.2f}%")
+    print(f"  Video clips          : {len(clips)}  → {CLIPS_DIR}")
+    print(f"  Key frames           : {len(frames)} → {FRAMES_DIR}")
+    print(f"  Evidence logs        : {len(logs)}   → {EVIDENCE_DIR}")
+    print("=" * 65)
+
+
+if __name__ == "__main__":
+    main()

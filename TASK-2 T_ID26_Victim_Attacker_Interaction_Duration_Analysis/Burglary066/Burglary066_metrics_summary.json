@@ -1,0 +1,8 @@
+{
+  "precision": NaN,
+  "recall": NaN,
+  "f1": NaN,
+  "event_accuracy": NaN,
+  "duration_mae_sec": NaN,
+  "gt_csv_used": null
+}
