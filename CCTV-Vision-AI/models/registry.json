@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-09T13:40:50",
+  "generated_on_device": "cpu",
+  "generator": "scripts/build_registry.py",
+  "notes": "All values are produced by loading the checkpoint and running a real forward pass. 'verified' means the checkpoint loaded with strict tensor matching (PyTorch) and executed successfully.",
+  "models": [
+    {
+      "id": "evidence_capture_v8",
+      "module": "A",
+      "display_name": "Immediate Evidence Capture (EvidenceModelV8)",
+      "architecture": "EfficientNet-B0 backbone + domain-conditional feature scaling/bias + 1280->384->128->2 MLP classifier + auxiliary 1280->256->3 domain head",
+      "architecture_source": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/evidence_capture_FINALISED_CODE_OF_THE_TASK.py",
+      "architecture_class": "EvidenceModelV8",
+      "task": "binary frame classification (0=Normal, 1=Theft-related)",
+      "inputs": "1 RGB frame, 224x224, ImageNet normalisation",
+      "checkpoint_file": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/best_model.pth",
+      "checkpoint_sha256": "24f65552c9434d0744d4028ba36a2af01fdbdf83da5add0501f27b3985bc0fcd",
+      "checkpoint_size_bytes": 19850509,
+      "checkpoint_format": "torch.save dict {epoch, model_state_dict, val_acc, version}",
+      "checkpoint_metadata": {
+        "version": "v8",
+        "epoch": 22,
+        "val_acc": 0.9387931034482758,
+        "top_level_keys": [
+          "epoch",
+          "model_state_dict",
+          "val_acc",
+          "version"
+        ]
+      },
+      "state_dict_tensors": 380,
+      "parameter_count": 4929492,
+      "strict_load_ok": true,
+      "forward_pass_ok": true,
+      "forward_output_shape": [
+        2,
+        2
+      ],
+      "forward_smoke_ms": 77.45,
+      "verified": true,
+      "verification_status": "Verified live inference capable",
+      "verified_on_device": "cpu",
+      "verified_at": "2026-12-09 13:40:48",
+      "supported_devices": [
+        "cpu",
+        "cuda"
+      ],
+      "class_labels": {
+        "0": "normal",
+        "1": "theft"
+      },
+      "domains": {
+        "0": "Gaurav snatching / non-snatching",
+        "1": "Kipshidze shoplifting",
+        "2": "DCSASS"
+      },
+      "calibration": {
+        "type": "per-domain isotonic regression (training pipeline)",
+        "recovered": false,
+        "reason": "The V8 checkpoint stores only epoch/model_state_dict/val_acc/version. IsotonicRegression objects and fitted thresholds were created in-memory during the Kaggle session and were not serialised. No .pkl/.joblib/calibration artefact exists anywhere in the repository.",
+        "mode": "uncalibrated (raw softmax)",
+        "provisional_raw_threshold": 0.5,
+        "historical_calibrated_thresholds": {
+          "0": 0.5,
+          "1": 0.44,
+          "2": 0.38
+        }
+      },
+      "limitations": [
+        "Binary frame classifier \u2014 produces no bounding boxes or identities.",
+        "Output is a model-generated suspicion score, not proof of a crime.",
+        "Raw softmax scores are not calibrated probabilities.",
+        "Domain embeddings must be selected manually for uploaded videos; the original get_domain() path heuristic cannot apply to arbitrary files.",
+        "Historical metrics in accuracy_summary.json were produced with isotonic calibration that is not available in this build."
+      ],
+      "historical_metrics_source": "TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/accuracy_summary.json",
+      "errors": []
+    },
+    {
+      "id": "zone_violation_yolo",
+      "module": "D",
+      "display_name": "Zone Violation Detection (YOLO person detector)",
+      "architecture": "Ultralytics DetectionModel (single class: person, 25,856,899 parameters)",
+      "architecture_source": "zone_violation_detection_cleaned.py",
+      "task": "object detection (person) \u2014 feeds tracking + zone rules",
+      "inputs": "BGR frame, imgsz=640",
+      "checkpoint_file": "New folder/best_model (2).pt",
+      "checkpoint_sha256": "d7695d0f22b147f8fdb69493f5aeef176638055aeabed6505e9fcb6b61687f15",
+      "checkpoint_size_bytes": 52006162,
+      "checkpoint_format": "Ultralytics YOLO training checkpoint (PyTorch zip)",
+      "checkpoint_metadata": {
+        "ultralytics_version": "8.4.53",
+        "task": "detect",
+        "num_classes": 1,
+        "class_names": {
+          "0": "person"
+        },
+        "trained_from": "yolov8m.pt",
+        "train_imgsz": 640,
+        "stride": [
+          8,
+          16,
+          32
+        ],
+        "parameter_count": 25856899
+      },
+      "training_metrics_from_checkpoint": {
+        "metrics/precision(B)": 0.90541,
+        "metrics/recall(B)": 0.90687,
+        "metrics/mAP50(B)": 0.96467,
+        "metrics/mAP50-95(B)": 0.82649,
+        "val/box_loss": 0.63431,
+        "val/cls_loss": 0.45278,
+        "val/dfl_loss": 0.91931,
+        "fitness": 0.82649,
+        "_probe_ms": 766.56
+      },
+      "strict_load_ok": true,
+      "forward_pass_ok": true,
+      "verified": true,
+      "verification_status": "Verified live inference capable",
+      "verified_on_device": "cpu",
+      "verified_at": "2026-12-09 13:40:49",
+      "supported_devices": [
+        "cpu",
+        "cuda"
+      ],
+      "class_labels": {
+        "0": "person"
+      },
+      "person_class_is_zero": true,
+      "calibration": {
+        "type": "none (heuristic rule thresholds in the pipeline)",
+        "recovered": true,
+        "mode": "deterministic heuristic"
+      },
+      "limitations": [
+        "The network detects only persons. It does not classify crime.",
+        "Victim/suspect labels come from heuristic pair rules, not from the network.",
+        "Tracker IDs are temporary within-video identifiers, not identities.",
+        "ROI zones are fixed proportional bands; they are not learned.",
+        "Violation counts are not ground-truth accuracy."
+      ],
+      "historical_metrics_source": "New folder/accuracy_report.csv",
+      "errors": []
+    }
+  ],
+  "verified_checkpoint_count": 2,
+  "total_candidate_checkpoints": 2
+}

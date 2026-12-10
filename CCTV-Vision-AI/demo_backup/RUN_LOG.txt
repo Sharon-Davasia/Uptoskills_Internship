@@ -1,0 +1,51 @@
+CCTV VISION AI — DEMO BACKUP RUN LOG
+======================================================================
+
+Generated      : 2026-12-09T13:55:08
+Device         : cpu
+
+WHAT THIS IS
+----------------------------------------------------------------------
+These artefacts were produced by genuine inference runs performed ahead of the
+audit, so that the demonstration has a fallback if the laptop misbehaves.
+
+They are PRE-GENERATED. They are NOT live output.
+If you show any of these during the audit, say so explicitly.
+
+ARTEFACTS
+----------------------------------------------------------------------
+
+[A] evidence_capture_robbery020
+    source_video          : TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Robbery020_-20260428T165355Z-3-001/Robbery020_/Robbery020_incident_clip.mp4
+    frames_processed      : 120
+    incidents             : 1
+    threshold             : 0.5
+    calibration_mode      : uncalibrated
+    dir                   : CCTV-Vision-AI/demo_backup/module_a/evidence_capture_robbery020
+
+[A] evidence_capture_stealing101
+    source_video          : TASK-1 T_ID20_IMMEDIATE_EVIDENCE_CAPTURE/FULL_FILES/Stealing101-20260428T165407Z-3-001/Stealing101/Stealing101_incident_clip.mp4
+    frames_processed      : 120
+    incidents             : 1
+    threshold             : 0.5
+    calibration_mode      : uncalibrated
+    dir                   : CCTV-Vision-AI/demo_backup/module_a/evidence_capture_stealing101
+
+[D] zone_violation_occlusion_output
+    source_video          : TASK-3 T_ID24_Occlusion_Recovery_&_Identity_Re-Attachment/output (9).mp4
+    frames_processed      : 120
+    frames_analysed       : 61
+    frame_stride          : 2
+    detections            : 356
+    track_ids             : 18
+    raw_alerts            : 6
+    grouped_incidents     : 1
+    annotated_video       : CCTV-Vision-AI/demo_backup/module_d/zone_violation_occlusion_output/annotated.mp4
+    dir                   : CCTV-Vision-AI/demo_backup/module_d/zone_violation_occlusion_output
+
+HOW THESE WERE MADE
+----------------------------------------------------------------------
+  python scripts/make_demo_backup.py
+
+Reproduce at any time; results will differ only where the input video and
+thresholds differ, because the models are deterministic.

@@ -1,0 +1,25 @@
+[theme]
+base = "light"
+primaryColor = "#2563B5"
+backgroundColor = "#F7F9FC"
+secondaryBackgroundColor = "#EEF3F8"
+textColor = "#17263B"
+font = "sans serif"
+
+[server]
+headless = true
+address = "127.0.0.1"
+port = 8501
+fileWatcherType = "none"
+maxUploadSize = 400
+enableCORS = true
+enableXsrfProtection = true
+corsAllowedOrigins = ["localhost", "127.0.0.1"]
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+showErrorDetails = true
+toolbarMode = "minimal"

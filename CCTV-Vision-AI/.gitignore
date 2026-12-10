@@ -1,0 +1,24 @@
+# Runtime environment (never commit a virtual environment)
+.venv/
+venv/
+env/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Generated inference output — recreated on every run.
+# demo_backup/ IS committed: it is the audit fallback set.
+outputs/
+!outputs/.gitkeep
+
+# User-supplied demonstration footage (may be large / may be licensed)
+samples/raw/*
+!samples/raw/README.md
+
+# OS cruft
+.DS_Store
+Thumbs.db
+desktop.ini
