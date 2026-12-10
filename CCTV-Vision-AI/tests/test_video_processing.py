@@ -144,8 +144,14 @@ def test_evidence_timestamps_use_source_video_time(evidence_model, sample_video,
     for inc in res.incidents:
         payload = json.loads(Path(inc.json_path).read_text())
         for row in payload["frame_scores"]:
-            expected = row["frame_index"] / fps
+            # Frame 1 is at t=0.0. The original used frame_index / fps, which put
+            # any 1-based frame one frame late, so a player seek to the reported
+            # time showed the *next* frame.
+            expected = (row["frame_index"] - 1) / fps
             assert row["source_time_sec"] == pytest.approx(expected, abs=1e-2)
+        first = payload["frame_scores"][0]
+        assert first["frame_index"] == 1
+        assert first["source_time_sec"] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_evidence_clip_playback_speed_matches_source(evidence_model, sample_video,
@@ -172,11 +178,18 @@ def test_evidence_csv_structure(evidence_model, sample_video, calibration, tmp_p
         assert rows
         assert list(rows[0].keys()) == [
             "row", "frame_index", "source_time_sec", "score", "label",
-            "phase", "is_key_frame",
+            "phase", "is_key_frame", "is_trigger",
         ]
         key_rows = [r for r in rows if r["is_key_frame"] == "1"]
         assert 1 <= len(key_rows) <= 5
         assert len({r["frame_index"] for r in rows}) == len(rows)
+        # The phase column must survive into the CSV; the original wrote "event"
+        # on every row and destroyed the pre-roll/during/post distinction.
+        assert {r["phase"] for r in rows} - {"event"}
+        # Exactly one trigger row, and it must be the recorded trigger frame.
+        trig = [r for r in rows if r["is_trigger"] == "1"]
+        assert len(trig) == 1
+        assert int(trig[0]["frame_index"]) == inc.trigger_frame
 
 
 def test_evidence_key_frames_exist_on_disk(evidence_model, sample_video,

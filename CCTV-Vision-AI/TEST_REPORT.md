@@ -26,11 +26,12 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_runtime_acceptance.py` | 71 | 71 | 0 | 0 |
 | `test_zone_detection_correctness.py` | 21 | 21 | 0 | 0 |
 | `test_zone_frame_accounting_and_callbacks.py` | 16 | 16 | 0 | 0 |
-| **Total** | **269** | **269** | **0** | **0** |
+| `test_final_acceptance_corrections.py` | 23 | 23 | 0 | 0 |
+| **Total** | **292** | **292** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-269 passed in 574.52s
+292 passed in 535.18s
 ```
 
 The 31 tests in `test_portability.py` were added in the final pass and cover what had
@@ -570,6 +571,192 @@ genuine ID exists).
 | `pyflakes` over `inference/ modules/ core/ tests/ scripts/ app.py` | clean |
 | `scripts/smoke_test.py` | **ALL CHECKS PASSED** (video decodable, H.264, browser-compatible) |
 | 140-frame run from 150 s | 140 processed, 44 records with IDs, IDs `[1,2,5]`, 0 leaked hooks |
+
+## 7d. Final acceptance-testing corrections
+
+Re-reported from the Windows laptop: all nine pages were exercised and both live
+inference pipelines worked. Three presentation/accounting defects remained. Each was
+reproduced on real repository artefacts before being changed, and no threshold,
+weight, dependency or UI design was altered.
+
+### 7d.1 Module A — a suspected incident on an empty room
+
+Reproduced exactly as reported: **40 frames of Burglary066** produced one episode with
+peak score 0.995 while the visible footage was an empty laundromat.
+
+**Frame 1 was inspected directly — it is an empty room.** The trigger is therefore a
+genuine model output, not an artefact of the harness:
+
+| Test frame (t) | Mean | Std | Raw P(suspected) |
+|---|---|---|---|
+| 1 (0.00 s) | 99.8 | 53.5 | **0.9954** |
+| 11 (0.33 s) | 99.8 | 53.6 | 0.9951 |
+| 31 (1.00 s) | 99.5 | 53.8 | 0.9949 |
+| 61 (2.00 s) | 97.9 | 54.9 | 0.9948 |
+
+**The checkpoint saturates.** Feeding it inputs that contain no scene content at all:
+
+| Input | Raw P(suspected) |
+|---|---|
+| Pure black | 0.928 |
+| Pure white | 0.813 |
+| Mid grey | 0.790 |
+| Uniform noise | 1.000 |
+| Empty-room frame, domain 0 / 1 / 2 | 0.9925 / 0.9939 / 0.9954 |
+
+Scaling the real empty-room tensor toward zero: `x0.0 → 0.824`, `x0.25 → 0.985`,
+`x0.5 → 0.992`, `x1.0 → 0.995`. A very high constant bias sits on the positive class,
+so the score cannot separate an empty room from an incident. Sampled across the
+archived clips:
+
+| Clip | min | median | max | frames ≥ 0.50 |
+|---|---|---|---|---|
+| SN_64 | 0.872 | 0.913 | 0.934 | **100 %** |
+| Burglary066 | 0.992 | 0.997 | 0.999 | **100 %** |
+| NS_26 | 0.025 | 0.058 | 0.111 | 0 % |
+
+**Was the pipeline different from the original?** Checked before blaming anything:
+`base_transform()` is `_tta[0]` verbatim (resize 224 → ToTensor → ImageNet normalise),
+BGR→RGB conversion matches, `theft_probability` is `softmax(logits)[:,1]` on the shared
+domain-conditional head, and — importantly — the **original `run_evidence_capture()`
+also thresholds the raw CNN score directly**. The 0.20 optical-flow fusion is applied
+only in `infer_video()`, not in evidence capture, so this app matches the source. The
+difference is that the original ran with a **fitted isotonic calibrator** that was
+never saved, which compresses this saturation; this build cannot. That gap remains
+documented as L1 and is now stated next to every alert.
+
+**What was actually wrong, and is fixed:**
+
+* **Off-by-one in the trigger attribution.** The original (and this port) did
+  `fc += 1; ...; score = model(frame_after_read)`. Reading is sequential, so the score
+  labelled "frame N" came from frame N+1 and frame 1 was never classified — every
+  score, key frame and trigger was one frame late. The counter is now incremented
+  after a frame is decoded, and the score is stored against the frame it came from.
+* **Evidence-buffer start vs trigger vs end are now separate fields.**
+  `start_frame` (buffer start / earliest pre-roll), `trigger_frame`,
+  `trigger_time_sec`, `end_frame`, `pre_roll_frames` — verified on the repro:
+  buffer 1, **trigger 6**, trigger score 0.9948, 5 pre-roll frames, end 40.
+* **The primary thumbnail is the trigger frame.** Key frames were chosen by
+  percentage position, so the first key frame was the earliest pre-roll frame — the
+  one frame guaranteed *not* to show the trigger. `trigger_frame_image` is now
+  `incident_01_frame000006.jpg` (frame 6) and is the first key frame.
+* **Pre-roll is labelled.** The CSV phase column was written as `"event"` on every
+  row, erasing the PRE/DURING/POST distinction it had just computed, and the overlay
+  said `[PRE]`. Phases now read `PRE-ROLL`, `START`, `DURING`, `POST-ROLL`.
+* **Frame limit ≠ end of video.** A 40-frame limit on a 1940-frame clip reported
+  `truncated_at_video_end: true`. There is now a `truncation_reason` of
+  `frame_limit` / `video_end` / `cancelled`, and `truncated_at_video_end` is false
+  for a limit. The UI says "cut by frame limit" and states how much was not examined.
+* **Timestamp origin.** `source_time = frame_index / fps` put frame 1 at 0.0333 s, so
+  a player seek to the reported time showed the *next* frame. Now
+  `(frame_index - 1) / fps`; frame 1 is exactly 0.000 s (verified).
+* **Wording.** The overlay drew `[START] THEFT`. It now draws
+  `[TRIGGER] SUSPECTED INCIDENT score=… thr=…` with the line
+  "(score raises suspicion only)". The label vocabulary is now
+  `suspected_incident` / `no_suspicion`.
+* **Disclosures.** Each finished run now states, next to the alert: that this is a
+  suspected incident and not a proven offence; the original confusion matrix
+  (116 TN / **64 FP** / 10 FN / 690 TP — ~36 % of normal validation frames labelled
+  positive); the measured score-saturation figures for this clip; that calibration is
+  unavailable so the historical accuracy does not transfer; and that laundromat /
+  store-room footage from this angle was never in the training domain.
+
+A condensed copy of the disclosures in the machine report:
+
+```
+score_distribution: n=40 min=0.9934 median=0.9949 max=0.9957 std=0.0004
+                    fraction_at_or_above_threshold=1.0 saturation_warning=true
+stop_reason: frame_limit   frame_limit_applied: 40
+```
+
+No alert was suppressed and no threshold changed. The saturated classifier still
+fails to discriminate on this clip; that is now visible instead of concealed.
+
+### 7d.2 Module D — timeline axes and the reason for zero alerts
+
+The Windows run reported 78 raw / 44 tracked / 34 untracked / **0 alerts** over 140
+frames from 150 s. Reproduced exactly on this host:
+
+```
+frames_processed 140   start_frame 1801   fps 1.79     <- 7c fix confirmed intact
+raw 78   tracked 44   untracked 34   alerts 0   unique ids [1, 2, 5]
+frames with >=1 tracked id      : 44 / 140
+frames with >=2 ids at once     : 0        <- pairwise rules need this
+id lifetimes (frames)           : id1 32, id2 7, id5 5
+```
+
+**Is a defect preventing alerts?** No. The engine fires deterministically on
+synthetic motion — a fast close approach produces `bike` alerts, and a fast exit
+after a 2–12 frame contact produces `grab_run`. Sweeping the contact length:
+
+| In-zone frames before fleeing | grab_run alerts |
+|---|---|
+| 2, 4, 6, 8, 10, 12 | **fires** |
+| 14, 20 | none (exceeds the rule's 2–12 window bound) |
+
+Controls stay silent: two stationary distant people, and a single fast walker (one
+identity cannot form a pair). So the zero-alert result is explained by the rule
+precondition: **two identities never coexisted in a single frame.** The page now
+reports this as four measured stages — Detector → Tracker → Rule precondition →
+Interaction rules — and states which one stopped the alert. For this run it
+distinguishes a genuine rule-condition outcome from a detector or tracker failure.
+
+**Chart defects fixed:**
+
+| Defect | Before | After |
+|---|---|---|
+| X axis | whole 320 s source | analysed range only (≈149.5–162.1 s) |
+| Person-count axis | hard-coded `range=[0, 1.05]` | `[0, max(1, peak × 1.15)]`, dtick 1 |
+| Counts vs confidences | one axis, "alerts plotted as confidence" | separate `alert confidence (%)` chart |
+| Input preview | always opened at 0:00 | opens at the selected analysis start |
+
+The fixed 1.05 ceiling flattened every detection to a spike of height 1 and clipped
+any count above it; it is removed. The confidence chart uses percentage units so the
+two quantities can never be confused again.
+
+### 7d.3 Module B — six empty cards replaced
+
+The original page rendered the six keys of `metrics_summary.json`, which are all
+`NaN` because `gt_csv_used` is `null` for every archived run — six cards that told an
+examiner nothing. They are replaced by six descriptive values computed from the
+archived CSVs that genuinely exist:
+
+| Case | Events | Mean dur. | Longest | High-suspicion (≥0.62) | Frame rows | GT |
+|---|---|---|---|---|---|---|
+| SN_64 | 6 | 0.333 s | 0.600 s | 0 | 66 | not available |
+| Burglary066 | 1 | 0.367 s | 0.367 s | 0 | 19 | not available |
+| NS_26 | 7 | 0.448 s | 1.067 s | 0 | 116 | not available |
+
+The five unavailable supervised metrics (precision, recall, F1, accuracy, duration
+MAE) moved into an expander labelled *"Evaluation details — why no precision /
+recall / F1 / accuracy / MAE"*, which prints each value as `unavailable (NaN)`
+exactly as recorded. **No supervised score is synthesised.**
+
+**"0 KB" formatting.** A 366-byte JSON was rendered with `{:.0f}` over `/1024`,
+yielding `0 KB`. The page now uses the shared `human_size()` helper (`366 B`), a
+test guards every page against `/ 1024:.0f}`, and `human_size` never collapses a
+non-zero file to `0 KB`.
+
+### 7d.4 Tests and status
+
+`tests/test_final_acceptance_corrections.py` — **23 tests**: trigger frame recorded
+and labelled, trigger thumbnail is the trigger, pre-roll counted and labelled, frame
+limit not reported as video end, frame 1 at t=0, CSV phase preserved, suspected
+wording, saturation disclosure, analysed window in the summary, timeline X axis
+clamped, 1.05 ceiling absent, counts and confidences separated, four-stage rule
+diagnosis in all three cases, alert engine fires on bike and grab_run, stays silent
+on controls, respects the 2–12 bound, descriptive Module B metrics, no invented
+supervised scores, small files never "0 KB", and both pages rendering.
+
+Each was checked to fail when the old behaviour is reinstated (fixed ceiling → axis
+1.05; whole-video axis → `(0, 320)`; mixed axis → a `confidence` trace on the
+person-count chart; old formatting → `'0 KB'`).
+
+| Check | Result |
+|---|---|
+| `pytest tests/ -q` | **292 passed** in 535 s (269 + 23) |
+| `pyflakes` over `inference/ modules/ core/ tests/ scripts/ app.py` | clean |
+| `scripts/smoke_test.py` | **ALL CHECKS PASSED** (extended with timestamp-origin, trigger-frame and truncation-reason checks) |
 
 ## 8. Tests NOT executed on this host
 

@@ -219,6 +219,37 @@ post-processing, counts both views, and draws the unassociated boxes as
 
 **C. Tracked, no alerts.** A valid zero-alert result.
 
+### "A suspected incident appeared on an empty room. Is the pipeline wrong?"
+
+The pipeline was wrong in two ways, and the model is wrong in a third, and all three
+are now separated.
+
+*The model*: it saturates. A verified-empty frame of Burglary066 scores **0.9954**,
+pure black scores 0.928, and scaling a real empty-room tensor to zero only brings the
+score down to 0.824 — there is a large constant bias on the positive class. Sampled
+across the clip the score never leaves 0.992–0.999. The original work masked this with
+a fitted isotonic calibrator that was never saved, so the raw softmax is not usable as
+a probability here. Reported, not hidden: every run computes the score distribution
+and warns when the spread is under 0.02.
+
+*The accounting*: the counter was incremented **before** inference, so the score
+labelled "frame N" came from frame N+1 and frame 1 was never classified. Every score,
+key frame and trigger was one frame late. Frame 1 was also timestamped 0.0333 s rather
+than 0.0 s, so a player seek to the reported time showed the next frame.
+
+*The evidence selection*: key frames were chosen by percentage position, so the primary
+thumbnail was the earliest pre-roll frame — the one frame guaranteed not to show the
+trigger. The trigger frame is now recorded explicitly, is the primary thumbnail, and
+pre-roll frames are labelled `PRE-ROLL`.
+
+**"Was a frame limit reported as the video ending?"** Yes, and it is fixed. A 40-frame
+limit on a 1940-frame clip set `truncated_at_video_end: true`. There is now a
+`truncation_reason` of `frame_limit` / `video_end` / `cancelled`.
+
+**"Did you suppress the alert or retune anything?"** No. No threshold, margin, vote
+window or weight was changed. The alert still fires, and the report now states what it
+does and does not mean.
+
 **Was the threshold lowered?** No. The BoT-SORT defaults
 (`track_high_thresh` 0.25, `new_track_thresh` 0.25, `track_low_thresh` 0.1) and the
 detection threshold are original and are displayed in the UI.
@@ -287,6 +318,24 @@ the fix the order is `['CAPTURE', tracker, tracker]` and `capture_index = 0` on
 every one of four consecutive `reset_tracker` + `attach` + `track` cycles. The
 same test asserts the position is 0 on each cycle, so a regression fails rather
 than silently degrading.
+
+### "Why zero interaction alerts on footage with people?"
+
+Measured on the exact Windows run: 78 raw detections, 44 tracked, 34 untracked, 3
+unique IDs, **0 frames in which two identified persons existed simultaneously**. Both
+interaction rules compare a *pair*, so with one identity at a time they are
+structurally unsatisfiable. The engine itself is not broken — swept on synthetic
+motion it fires on a fast close approach (`bike`) and on a fast exit after a 2–12 frame
+contact (`grab_run`), and stays silent on stationary distant pairs and single walkers.
+The page now reports Detector → Tracker → Rule precondition → Interaction rules and
+names the stage that stopped the alert.
+
+**"Why did the timeline look wrong?"** Three defects: the X axis spanned the whole
+320 s source instead of the analysed ~12 s window; the person-count axis had a
+hard-coded `range=[0, 1.05]` that flattened every count to a spike of height 1; and
+alert confidences shared that axis with a note saying so. Counts now use
+`[0, peak × 1.15]`, confidence has its own percentage chart, the axis is clamped to
+the analysed range, and the input preview opens at the selected start timestamp.
 
 ### "Why did a 140-frame run report 1801 frames processed?"
 

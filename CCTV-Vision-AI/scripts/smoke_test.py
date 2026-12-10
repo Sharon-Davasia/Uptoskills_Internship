@@ -116,10 +116,20 @@ def main() -> int:
         payload = json.loads(Path(inc.json_path).read_text())
         fi = [f["frame_index"] for f in payload["frame_scores"]]
         check(len(fi) == len(set(fi)), "incident frame indices unique")
-        expected = [round(f / res.source_fps, 3) for f in fi]
+        # Frame 1 sits at t=0.0, so the offset is (frame_index - 1) / fps. The
+        # original used frame_index / fps, shifting every timestamp one frame late.
+        expected = [round((f - 1) / res.source_fps, 3) for f in fi]
         check(all(abs(a - b) < 0.02 for a, b in
                   zip([f["source_time_sec"] for f in payload["frame_scores"]], expected)),
-              "timestamps derived from source fps")
+              "timestamps derived from source fps with frame 1 at 0 s")
+        check(payload["frame_scores"][0]["frame_index"] == 1
+              and payload["frame_scores"][0]["source_time_sec"] == 0.0,
+              "first captured frame is at source time 0")
+        check(payload.get("trigger_frame", 0) >= 1,
+              "trigger frame recorded", f"frame {payload.get('trigger_frame')}")
+        check(payload.get("truncation_reason") in
+              ("none", "frame_limit", "video_end", "cancelled"),
+              "truncation reason recorded", str(payload.get("truncation_reason")))
         check(bool(inc.key_frames) and all(Path(p).exists() for p in inc.key_frames),
               "key frames exist", f"{len(inc.key_frames)} files")
 

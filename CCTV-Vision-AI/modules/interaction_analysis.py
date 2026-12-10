@@ -8,7 +8,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from core import config, theme, ui
+from core.paths import human_size
 from core.historical import (
+    interaction_case_metrics,
     load_interaction_batch_summary,
     load_interaction_cases,
     nan_only,
@@ -186,35 +188,72 @@ def render(device) -> None:
             if path and Path(path).exists() and Path(path).suffix in (".csv", ".json", ".txt"):
                 p = Path(path)
                 st.download_button(
-                    f"{name} · {p.stat().st_size / 1024:.0f} KB",
+                    f"{name} · {human_size(p.stat().st_size)}",
                     p.read_bytes(), p.name, use_container_width=True,
                     key=f"ia_dl_{key}_{p.name}",
                 )
         ui.card_close()
 
-    # ---------- metrics ----------
-    ui.section("Evaluation metadata")
-    if case.metrics:
-        cols = st.columns(len(case.metrics), gap="small")
-        for col, (k, v) in zip(cols, case.metrics.items()):
-            available = not nan_only(v)
-            with col:
-                st.markdown(ui.stat(
-                    k.replace("_", " "),
-                    f"{float(v):.3f}" if available and isinstance(v, (int, float)) else ("—" if not available else str(v)),
-                    "not computed" if not available else "",
-                    "info" if available else "warn",
-                ), unsafe_allow_html=True)
-        if all(nan_only(v) for k, v in case.metrics.items() if k != "gt_csv_used"):
-            ui.callout(
-                "Every supervised metric in this case is NaN. The original pipeline only "
-                "computed precision/recall/F1 when a ground-truth CSV was supplied, and none "
-                "was used for these runs. These values are reported as unavailable — they are "
-                "not zero and must not be presented as a score.",
-                "warn", title="No ground truth used",
-            )
-    else:
-        ui.callout("No metrics JSON found for this case.", "warn")
+    # ---------- descriptive metrics computed from the archived reports ----------
+    # The original page showed the six keys of metrics_summary.json, which are all
+    # NaN because no ground-truth CSV was ever supplied — six empty cards that told
+    # an examiner nothing. These six are computed from the event and frame CSVs that
+    # genuinely exist.
+    dm = interaction_case_metrics(case)
+    ui.section("Measured from the archived reports",
+               "Descriptive statistics — computed from the CSVs on disk, not scored "
+               "against ground truth")
+    ui.stat_row([
+        {"label": "Interaction events", "value": f"{dm['events']:,}",
+         "hint": "contiguous close-proximity segments", "tone": "info"},
+        {"label": "Mean interaction duration",
+         "value": f"{dm['mean_duration_sec']:.2f}s" if dm["mean_duration_sec"] is not None else "—",
+         "hint": "across every recorded event", "tone": ""},
+        {"label": "Longest interaction",
+         "value": f"{dm['longest_duration_sec']:.2f}s" if dm["longest_duration_sec"] is not None else "—",
+         "hint": "single longest event", "tone": ""},
+        {"label": "High-suspicion events", "value": f"{dm['high_suspicion_events']:,}",
+         "hint": f"score ≥ {dm['high_suspicion_threshold']:.2f} (peak "
+                 f"{dm['max_suspicion_score']:.2f})" if dm["max_suspicion_score"] is not None
+                 else f"score ≥ {dm['high_suspicion_threshold']:.2f}",
+         "tone": "err" if dm["high_suspicion_events"] else "ok"},
+        {"label": "Frame-report records", "value": f"{dm['frame_records']:,}",
+         "hint": (f"spanning {dm['frame_report_span_sec']:.1f}s of source"
+                  if dm["frame_report_span_sec"] is not None else "rows in frame CSV"),
+         "tone": ""},
+        {"label": "Ground truth",
+         "value": "available" if dm["ground_truth_available"] else "not available",
+         "hint": ("a GT CSV was supplied" if dm["ground_truth_available"]
+                  else "no GT CSV — supervised metrics cannot exist"),
+         "tone": "ok" if dm["ground_truth_available"] else "warn"},
+    ])
+
+    with st.expander("Evaluation details — why no precision / recall / F1 / accuracy / MAE"):
+        st.markdown(
+            "The original Task 2 pipeline computed **precision, recall, F1, event "
+            "accuracy and duration MAE only when a ground-truth CSV was supplied**. "
+            "`gt_csv_used` is `null` in every archived metrics file, so the original "
+            "run left all five as `NaN`. They are reproduced below exactly as "
+            "recorded — as *unavailable*, not as zero and not as a score."
+        )
+        if case.metrics:
+            rows = []
+            for k, v in case.metrics.items():
+                if k == "gt_csv_used":
+                    rows.append(("gt_csv_used", str(v) if v is not None else "null"))
+                    continue
+                rows.append((k, "unavailable (NaN)" if nan_only(v)
+                             else f"{float(v):.4f}" if isinstance(v, (int, float)) else str(v)))
+            ui.kv_table(rows)
+        else:
+            st.write("No metrics JSON found for this case.")
+        st.markdown(
+            '<div class="cva-tiny">Supervised scores cannot be recovered for these '
+            'cases: no per-event ground-truth file exists in the repository, and '
+            'computing them from unlabelled data would be fabrication. The '
+            'descriptive statistics above are the honest substitute.</div>',
+            unsafe_allow_html=True,
+        )
 
     # ---------- charts ----------
     ui.section("Analysis")

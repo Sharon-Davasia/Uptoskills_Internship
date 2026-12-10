@@ -159,7 +159,8 @@ def human_bool(value: bool, yes: str = "Yes", no: str = "No") -> str:
 # ---------------------------------------------------------------------------
 
 def video_player(source, *, caption: str = "", key: str = "",
-                 allow_conversion: bool = True, note: str = "") -> bool:
+                 allow_conversion: bool = True, note: str = "",
+                 start_time: float = 0.0) -> bool:
     """Render ``source`` so a browser can actually play it.
 
     Returns True when inline playback was shown, False when only a download is
@@ -210,7 +211,13 @@ def video_player(source, *, caption: str = "", key: str = "",
                 f"The original file is unchanged and is what the model analyses."
             )
         try:
-            st.video(str(result.playable_path), format="video/mp4")
+            # start_time lets the player open at the moment under analysis instead of
+            # always at 0:00, which matters when a run began at a start offset.
+            if start_time and start_time > 0:
+                st.video(str(result.playable_path), format="video/mp4",
+                         start_time=float(start_time))
+            else:
+                st.video(str(result.playable_path), format="video/mp4")
         except Exception as exc:  # noqa: BLE001
             callout(f"Player could not start: {type(exc).__name__}. "
                     f"Download the original below.", "warn")

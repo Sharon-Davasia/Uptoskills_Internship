@@ -7,15 +7,30 @@ ORIGINAL BEHAVIOUR | FIX APPLIED
 Timestamps        | `datetime.now()` was used as the frame timestamp, so a clip showed
                   | wall-clock time of processing instead of the source video time.
                   | -> fixed: source timestamp = frame_index / source_fps.
+Off-by-one frame  | The original incremented `fc` *before* running inference, so the
+                  | score it labelled "frame N" actually came from frame N+1, and
+                  | frame 1 was never classified. Every score, key frame and trigger
+                  | was therefore attributed one frame late.
+                  | -> fixed: the counter is incremented after a frame is decoded, and
+                  |    the score is stored against the frame it was computed from.
+Timestamp origin  | `source_time = fc / fps` on a 1-based counter puts frame 1 at
+                  | 0.0333 s, not 0.0 s, so a player seek to the reported time shows the
+                  | *next* frame.
+                  | -> fixed: source_time = (frame_index - 1) / fps, so frame 1 is 0 s
+                  |    and a seek lands on the frame the score belongs to.
 Duplicate frames  | On event start the loop did `list(roll) + [annotate(frame,...)]`, and
                   | `roll` already ended with that same frame, so the START frame appeared
                   | twice (this is why Robbery020's JSON has two `frame_index: 6` rows).
                   | -> fixed: the start frame replaces the last buffered frame, never duplicates.
-Buffer ordering   | Pre-roll frames were annotated "PRE" while the event ran, so the
-                  | clip's pre-roll showed state before the trigger with pre-roll labels.
-                  | -> kept faithful to the original (pre-roll genuinely precedes the event)
-                  |    but pre-roll and event frames are tracked separately and the buffer
-                  |    is never re-ordered.
+Trigger frame     | Key frames were picked by 0/25/50/75/100 % position, so the *primary*
+                  | thumbnail was the earliest pre-roll frame — not the frame that fired
+                  | the alert. -> fixed: the trigger frame is recorded explicitly and is
+                  | the first key frame; pre-roll frames are labelled PRE-ROLL.
+Truncation        | A user frame limit and a genuine end-of-video both produced
+                  | `truncated=True`, so a 40-frame limit on a 1940-frame clip read as
+                  | "the video ended". -> fixed: a `truncation_reason` distinguishes
+                  | `frame_limit`, `video_end` and `cancelled`, and pre-roll/event frames
+                  | are counted separately so a limit is visible as a short episode.
 Case-slipping     | `stem = Path(vp).stem[:35]` could collide between two uploads with
                   | the same prefix. -> run/output folders are now unique per run id.
 Playback speed    | Clips were written at a fixed 12 fps regardless of source fps, so
@@ -24,11 +39,14 @@ Kaggle paths      | `/kaggle/working/...` was hardcoded. -> fixed: run directory
 Episode splitting | A new incident folder was started on every re-trigger inside the same
                   | incident, and a trailing incident was saved without post-roll.
                   | -> fixed: one episode per contiguous trigger run, with an explicit
-                  |    `truncated` flag when the video ends mid-episode.
+                  |    truncation reason when the analysis stops mid-episode.
+Wording           | Frames were annotated "[START] THEFT". -> fixed: the overlay says
+                  | "SUSPECTED INCIDENT" and states that it is not a legal finding.
 """
 from __future__ import annotations
 
 import csv
+import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -45,21 +63,37 @@ from inference.evidence_capture.architecture import EvidenceModelV8, theft_proba
 from inference.evidence_capture.calibration import CalibrationStatus, calibrate_scores
 from inference.evidence_capture.preprocessing import base_transform, bgr_to_pil
 
+#: Vocabulary. The classifier raises *suspicion*; it does not establish a crime.
+SUSPECT_LABEL = "suspected_incident"
+NORMAL_LABEL = "no_suspicion"
+
 
 @dataclass
 class IncidentRecord:
     incident_number: int
-    start_frame: int
-    end_frame: int
-    start_time_sec: float
-    end_time_sec: float
-    peak_score: float
-    mean_score: float
-    event_frames: int
-    post_frames: int
+    #: First frame of the evidence buffer (the earliest PRE-ROLL frame).
+    #: Kept under the historical name `start_frame` so older readers and archived
+    #: records keep working — it is the buffer start, NOT the trigger.
+    start_frame: int = 0
+    start_time_sec: float = 0.0
+    #: The frame whose score satisfied the temporal trigger — the primary evidence.
+    trigger_frame: int = 0
+    trigger_time_sec: float = 0.0
+    trigger_score: float = 0.0
+    #: Number of buffered pre-roll frames that precede the trigger frame.
+    pre_roll_frames: int = 0
+    end_frame: int = 0
+    end_time_sec: float = 0.0
+    peak_score: float = 0.0
+    mean_score: float = 0.0
+    event_frames: int = 0
+    post_frames: int = 0
     truncated: bool = False
+    #: "none" | "frame_limit" | "video_end" | "cancelled"
+    truncation_reason: str = "none"
     clip: str | None = None
     key_frames: list[str] = field(default_factory=list)
+    trigger_frame_image: str | None = None
     json_path: str | None = None
     csv_path: str | None = None
 
@@ -75,6 +109,9 @@ class IncidentRecord:
         d["json_path"] = config.portable(self.json_path) if self.json_path else None
         d["csv_path"] = config.portable(self.csv_path) if self.csv_path else None
         d["key_frames"] = [config.portable(k) for k in self.key_frames]
+        d["trigger_frame_image"] = (
+            config.portable(self.trigger_frame_image) if self.trigger_frame_image else None
+        )
         return d
 
 
@@ -101,6 +138,12 @@ class EvidenceRunResult:
     output_dir: str
     notes: list[str] = field(default_factory=list)
     cancel_requested: bool = False
+    #: Why analysis stopped early: "completed" | "frame_limit" | "cancelled"
+    stop_reason: str = "completed"
+    #: True only when the user imposed a frame limit.
+    frame_limit_applied: int | None = None
+    #: Score distribution of the frames actually analysed (honest FP disclosure).
+    score_stats: dict = field(default_factory=dict)
 
     @property
     def alert_count(self) -> int:
@@ -125,9 +168,25 @@ class EvidenceRunResult:
             "processing_fps": round(self.processing_fps, 2),
             "suspected_incidents": self.alert_count,
             "cancelled": self.cancel_requested,
+            "stop_reason": self.stop_reason,
+            "frame_limit_applied": self.frame_limit_applied,
+            "analysis_window": {
+                "first_source_frame": 1,
+                "last_source_frame": self.frames_processed,
+                "start_time_sec": 0.0,
+                "end_time_sec": round(
+                    max(0, self.frames_processed - 1) / self.source_fps, 3
+                ) if self.source_fps else 0.0,
+                "covers_whole_video": self.frames_processed >= self.total_frames,
+            },
+            "score_distribution": self.score_stats,
             "notes": self.notes,
             "execution_mode": "LIVE (newly generated by this run)",
             "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "interpretation": (
+                "Suspected incident, not a proven offence. Scores are raw, uncalibrated "
+                "model output; see the calibration and false-positive disclosures."
+            ),
         }
 
 
@@ -140,17 +199,24 @@ def annotate_frame(
     source_ts: str,
     threshold: float,
 ) -> np.ndarray:
-    """Original `annotate()` with source-video time instead of wall-clock time."""
+    """Original `annotate()` with source-video time and non-definitive wording.
+
+    The original printed ``[START] THEFT score=...``. That reads as a finding of
+    fact, which an uncalibrated classifier cannot support, so the words are
+    changed — the numbers and layout are not.
+    """
     out = frame.copy()
-    colour = (0, 0, 220) if label == "theft" else (0, 180, 0)
+    suspected = label == SUSPECT_LABEL
+    colour = (0, 0, 220) if suspected else (0, 180, 0)
     cv2.rectangle(out, (0, 0), (out.shape[1], 52), (0, 0, 0), -1)
+    headline = "SUSPECTED INCIDENT" if suspected else "NO SUSPICION"
     cv2.putText(
-        out, f"[{phase}] {label.upper()} score={score:.3f} thr={threshold:.2f}",
-        (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.62, colour, 2,
+        out, f"[{phase}] {headline}  score={score:.3f} thr={threshold:.2f}",
+        (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.58, colour, 2,
     )
     cv2.putText(
-        out, f"frame={frame_num}  src_time={source_ts}",
-        (8, 44), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (200, 200, 200), 1,
+        out, f"frame={frame_num}  src_time={source_ts}  (score raises suspicion only)",
+        (8, 44), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1,
     )
     return out
 
@@ -163,6 +229,42 @@ def _ts(seconds: float) -> str:
     m = int((seconds % 3600) // 60)
     s = seconds % 60
     return f"{h:02d}:{m:02d}:{s:06.3f}"
+
+
+def frame_time_sec(frame_index: int, fps: float) -> float:
+    """Source time of a 1-based frame index, with frame 1 at exactly 0.0 s.
+
+    The original used ``frame_index / fps``, which puts frame 1 at 0.0333 s on a
+    30 fps clip — so a player seek to the reported timestamp shows frame 2.
+    """
+    if not fps or fps <= 0:
+        return 0.0
+    return max(0, int(frame_index) - 1) / float(fps)
+
+
+def _score_stats(scores: list[float], threshold: float) -> dict:
+    """Honest distribution of the frames actually analysed.
+
+    Disclosed in the report so a reader can see for themselves how saturated the
+    classifier was on this clip — a saturated score is the main false-positive
+    mechanism for this checkpoint.
+    """
+    if not scores:
+        return {}
+    arr = np.asarray(scores, dtype=float)
+    return {
+        "n_frames": int(arr.size),
+        "min": round(float(arr.min()), 4),
+        "median": round(float(np.median(arr)), 4),
+        "max": round(float(arr.max()), 4),
+        "mean": round(float(arr.mean()), 4),
+        "std": round(float(arr.std()), 4),
+        "fraction_at_or_above_threshold": round(float((arr >= threshold).mean()), 4),
+        "distinct_rounded_values": int(np.unique(np.round(arr, 2)).size),
+        "saturation_warning": bool(
+            arr.size >= 10 and float(arr.std()) < 0.02
+        ),
+    }
 
 
 def run_evidence_capture(
@@ -214,25 +316,28 @@ def run_evidence_capture(
     vwin: deque[int] = deque(maxlen=window)
     in_event = False
     ev_frames: list[np.ndarray] = []
-    ev_meta: list[tuple[int, float]] = []   # (frame_index, score)
+    ev_meta: list[tuple[int, float, str]] = []   # (frame_index, score, phase)
 
     processed: list[dict] = []
     incidents: list[IncidentRecord] = []
     incident_no = 0
     writer: VideoWriterH264 | None = None
-    episode = {"start": 0, "scores": [], "post": 0}
+    episode = {
+        "buffer_start": 0, "trigger_frame": 0, "trigger_score": 0.0,
+        "trigger_ts": 0.0, "scores": [], "post": 0,
+    }
 
     t0 = time.perf_counter()
     frame_idx = 0
     cancelled = False
+    stop_reason = "completed"
     notes: list[str] = []
+    episode_truncation = "none"
 
-    def finalise_episode(truncated: bool) -> None:
+    def finalise_episode(truncation: str) -> None:
         nonlocal writer, ev_frames, ev_meta, incident_no
-        if not ev_frames and not truncated:
-            writer = None
-            return
         if not ev_frames:
+            writer = None
             return
         incident_no += 1
         frames = list(ev_frames)
@@ -245,10 +350,18 @@ def run_evidence_capture(
         if info.get("error"):
             notes.append(f"clip encoder note: {info['error']}")
 
-        # Key frames: start, 25%, 50%, 75%, end — de-duplicated and index-validated.
+        # Key frames: the TRIGGER frame first, then evenly-spaced context.
+        # The original picked purely by position, so the "primary" thumbnail was
+        # the earliest pre-roll frame — the one frame guaranteed not to show the
+        # event that fired the alert.
         n = len(frames)
-        wanted = sorted({0, n // 4, n // 2, (3 * n) // 4, n - 1})[: max(1, save_key_frames)]
+        trigger_pos = next(
+            (i for i, (_fi, _sc, ph) in enumerate(meta) if ph == "START"), 0
+        )
+        wanted = sorted({trigger_pos, n // 4, n // 2, (3 * n) // 4, n - 1})
+        wanted = wanted[: max(1, save_key_frames)]
         key_paths: list[str] = []
+        trigger_image: str | None = None
         seen_frames: set[int] = set()
         for ki in wanted:
             if ki >= n:
@@ -260,21 +373,32 @@ def run_evidence_capture(
             kp = frames_dir / f"incident_{incident_no:02d}_frame{fidx:06d}.jpg"
             save_jpeg(frames[ki], kp)
             key_paths.append(str(kp))          # live path; portabilised on write
+            if ki == trigger_pos:
+                trigger_image = str(kp)
+        if trigger_image is None and key_paths:
+            trigger_image = key_paths[0]
 
-        scores = [s for _, s in meta]
+        scores = [s for _, s, _ in meta]
+        event_only = [s for _f, s, ph in meta if ph in ("START", "DURING")]
         rec = IncidentRecord(
             incident_number=incident_no,
             start_frame=meta[0][0],
+            start_time_sec=frame_time_sec(meta[0][0], src_fps),
+            trigger_frame=int(episode.get("trigger_frame") or meta[0][0]),
+            trigger_time_sec=float(episode.get("trigger_ts") or 0.0),
+            trigger_score=float(episode.get("trigger_score") or 0.0),
+            pre_roll_frames=max(0, meta[0][0] and trigger_pos),
             end_frame=meta[-1][0],
-            start_time_sec=meta[0][0] / src_fps,
-            end_time_sec=meta[-1][0] / src_fps,
+            end_time_sec=frame_time_sec(meta[-1][0], src_fps),
             peak_score=float(max(scores)),
-            mean_score=float(np.mean(scores)),
+            mean_score=float(np.mean(event_only or scores)),
             event_frames=len(frames),
-            post_frames=episode.get("post", 0),
-            truncated=truncated,
+            post_frames=int(episode.get("post", 0)),
+            truncated=truncation != "none",
+            truncation_reason=truncation,
             clip=str(clip_path),   # live object, not persisted
             key_frames=key_paths,
+            trigger_frame_image=trigger_image,
         )
 
         # --- JSON evidence record ---
@@ -294,30 +418,46 @@ def run_evidence_capture(
             "votes_required": votes_required,
             "vote_window": window,
             "source_fps": round(src_fps, 3),
-            "start_frame": rec.start_frame,
+            # Three distinct moments. The buffer start is pre-roll; the trigger is
+            # where the rule fired; the end is where the episode or the analysis
+            # stopped.
+            "buffer_start_frame": rec.start_frame,
+            "trigger_frame": rec.trigger_frame,
+            "trigger_source_time_sec": round(rec.trigger_time_sec, 3),
+            "trigger_score": round(rec.trigger_score, 4),
+            "pre_roll_frames": rec.pre_roll_frames,
+            "start_frame": rec.start_frame,   # historical key, unchanged
             "end_frame": rec.end_frame,
             "start_source_time_sec": round(rec.start_time_sec, 3),
             "end_source_time_sec": round(rec.end_time_sec, 3),
             "total_frames_captured": n,
             "peak_score": round(rec.peak_score, 4),
             "mean_score": round(rec.mean_score, 4),
-            "truncated_at_video_end": truncated,
+            "event_frame_count": rec.event_frames,
+            "post_roll_frame_count": rec.post_frames,
+            "truncated_at_video_end": truncation == "video_end",
+            "truncated_by_frame_limit": truncation == "frame_limit",
+            "truncation_reason": truncation,
+            "interpretation": (
+                "Suspected incident raised by an uncalibrated classifier. This is "
+                "not a legal finding and may be a false positive."
+            ),
             "clip_path": config.portable(clip_path),
             "clip_encoder": info.get("encoder"),
             "clip_browser_compatible": info.get("browser_compatible"),
+            "trigger_frame_image": config.portable(trigger_image) if trigger_image else None,
             "key_frames": [config.portable(p) for p in key_paths],
             "frame_scores": [
                 {
                     "frame_index": fidx,
-                    "source_time_sec": round(fidx / src_fps, 3),
+                    "source_time_sec": round(frame_time_sec(fidx, src_fps), 3),
                     "score": round(float(sc), 4),
+                    "phase": ph,
                 }
-                for fidx, sc in meta
+                for fidx, sc, ph in meta
             ],
         }
         with open(jpath, "w", encoding="utf-8") as fh:
-            import json
-
             json.dump(payload, fh, indent=2)
 
         # --- CSV evidence report (one row per captured frame, no duplicates) ---
@@ -327,17 +467,20 @@ def run_evidence_capture(
             wr = csv.writer(fh)
             wr.writerow([
                 "row", "frame_index", "source_time_sec", "score", "label",
-                "phase", "is_key_frame",
+                "phase", "is_key_frame", "is_trigger",
             ])
-            for i, (fidx, sc) in enumerate(meta):
+            for i, (fidx, sc, ph) in enumerate(meta):
                 wr.writerow([
                     i + 1,
                     fidx,
-                    round(fidx / src_fps, 3),
+                    round(frame_time_sec(fidx, src_fps), 3),
                     round(float(sc), 4),
-                    "theft" if sc >= threshold else "normal",
-                    "event",
+                    SUSPECT_LABEL if sc >= threshold else NORMAL_LABEL,
+                    # The original wrote "event" on every row, erasing the
+                    # pre-roll / during / post distinction it had just computed.
+                    ph,
                     int(fidx in key_idx),
+                    int(fidx == rec.trigger_frame),
                 ])
 
         rec.json_path = str(jpath)
@@ -352,15 +495,23 @@ def run_evidence_capture(
         while True:
             if cancel_cb is not None and cancel_cb():
                 cancelled = True
+                stop_reason = "cancelled"
                 notes.append("Run cancelled by user.")
                 break
             ok, frame = cap.read()
             if not ok or frame is None:
                 break
+            # Count only frames that were actually decoded. The original bumped its
+            # counter before inference, attributing every score to the next frame.
             frame_idx += 1
             if max_frames and frame_idx > max_frames:
                 frame_idx -= 1
-                notes.append(f"Frame limit reached ({max_frames}); remaining video not analysed.")
+                stop_reason = "frame_limit"
+                notes.append(
+                    f"Frame limit reached ({max_frames} of {total:,} frames). "
+                    f"Analysis stopped early by the user — this is NOT the end of "
+                    f"the source video."
+                )
                 break
 
             frame = cv2.resize(frame, (proc_w, proc_h))
@@ -369,7 +520,7 @@ def run_evidence_capture(
                 raw_p = float(theft_probability(model, t, domain_id).item())
             score = float(calibrate_scores([raw_p], calibration)[0])
             pred = 1 if score >= threshold else 0
-            label = "theft" if pred else "normal"
+            label = SUSPECT_LABEL if pred else NORMAL_LABEL
             vwin.append(pred)
             trigger = (
                 len(vwin) == window
@@ -377,7 +528,7 @@ def run_evidence_capture(
                 and score >= threshold + margin
             )
 
-            src_time = frame_idx / src_fps
+            src_time = frame_time_sec(frame_idx, src_fps)
             processed.append({
                 "frame_index": frame_idx,
                 "source_time_sec": round(src_time, 3),
@@ -390,43 +541,72 @@ def run_evidence_capture(
             })
 
             if not in_event:
-                ann = annotate_frame(frame, label, score, "PRE", frame_idx, _ts(src_time), threshold)
+                ann = annotate_frame(frame, label, score, "PRE-ROLL", frame_idx,
+                                     _ts(src_time), threshold)
                 roll.append((frame_idx, ann, score))
                 if trigger:
                     in_event = True
-                    episode = {"start": frame_idx, "scores": [score], "post": 0}
-                    # FIX: reuse the last buffered frame instead of appending it twice.
+                    trigger_ann = annotate_frame(
+                        frame, label, score, "TRIGGER", frame_idx, _ts(src_time), threshold
+                    )
                     buffered = list(roll)
                     if buffered and buffered[-1][0] == frame_idx:
-                        buffered[-1] = (
-                            frame_idx,
-                            annotate_frame(frame, label, score, "START", frame_idx, _ts(src_time), threshold),
-                            score,
-                        )
-                    ev_frames = [b[1] for b in buffered]
-                    ev_meta = [(b[0], b[2]) for b in buffered]
+                        # FIX: reuse the last buffered frame instead of appending twice.
+                        buffered[-1] = (frame_idx, trigger_ann, score)
+                        pre_roll = [(b[0], b[1], b[2], "PRE-ROLL") for b in buffered[:-1]]
+                    else:
+                        pre_roll = [(b[0], b[1], b[2], "PRE-ROLL") for b in buffered]
+                    ev_frames = [b[1] for b in pre_roll] + [trigger_ann]
+                    ev_meta = [(b[0], b[2], b[3]) for b in pre_roll]
+                    ev_meta.append((frame_idx, score, "START"))
+                    episode = {
+                        "buffer_start": pre_roll[0][0] if pre_roll else frame_idx,
+                        "trigger_frame": frame_idx,
+                        "trigger_score": score,
+                        "trigger_ts": src_time,
+                        "scores": [score],
+                        "post": 0,
+                    }
             else:
-                phase = "DURING" if trigger else "POST"
-                ann = annotate_frame(frame, label, score, phase, frame_idx, _ts(src_time), threshold)
                 if trigger:
-                    ev_frames.append(ann)
-                    ev_meta.append((frame_idx, score))
+                    phase = "DURING"
+                    ev_frames.append(annotate_frame(frame, label, score, phase, frame_idx,
+                                                    _ts(src_time), threshold))
+                    ev_meta.append((frame_idx, score, phase))
                     episode["scores"].append(score)
                     episode["post"] = 0
                 else:
-                    ev_frames.append(ann)
-                    ev_meta.append((frame_idx, score))
+                    phase = "POST-ROLL"
+                    ev_frames.append(annotate_frame(frame, label, score, phase, frame_idx,
+                                                    _ts(src_time), threshold))
+                    ev_meta.append((frame_idx, score, phase))
                     episode["post"] = episode.get("post", 0) + 1
                     if episode["post"] >= post_n:
-                        finalise_episode(truncated=False)
+                        finalise_episode("none")
 
             if progress_cb is not None and (frame_idx % 5 == 0 or frame_idx == total):
                 frac = min(1.0, frame_idx / total) if total > 0 else 0.0
                 progress_cb(frac, frame_idx, total, time.perf_counter() - t0)
 
         if in_event and ev_frames:
-            notes.append("Video ended while an incident was open — episode saved and flagged truncated.")
-            finalise_episode(truncated=True)
+            if stop_reason == "frame_limit":
+                episode_truncation = "frame_limit"
+                notes.append(
+                    "Analysis stopped by the frame limit while an incident was open — "
+                    "the episode is short because of the limit, not because the "
+                    "source video ended."
+                )
+            elif stop_reason == "cancelled":
+                episode_truncation = "cancelled"
+                notes.append("Run cancelled while an incident was open — episode "
+                             "saved and flagged as cancelled.")
+            else:
+                episode_truncation = "video_end"
+                notes.append(
+                    "The source video genuinely ended while an incident was open — "
+                    "episode saved and flagged truncated_at_video_end."
+                )
+            finalise_episode(episode_truncation)
     finally:
         cap.release()
         if writer is not None:
@@ -438,6 +618,17 @@ def run_evidence_capture(
     elapsed = time.perf_counter() - t0
     if not processed:
         raise ValueError("No frames were processed.")
+
+    stats = _score_stats([p["score"] for p in processed], threshold)
+    if stats.get("saturation_warning"):
+        notes.append(
+            f"SCORE SATURATION: the classifier returned a near-constant score across all "
+            f"{stats['n_frames']} analysed frames (std {stats['std']:.4f}, "
+            f"{stats['fraction_at_or_above_threshold'] * 100:.0f}% at or above the "
+            f"{threshold:.2f} threshold). A saturated score cannot distinguish an empty "
+            f"room from an incident, so any trigger raised on this clip may be a false "
+            f"positive. This is a genuine model limitation, not an inference fault."
+        )
 
     # ----- run-level frame score report + summary -----
     with open(reports_dir / "frame_scores.csv", "w", newline="", encoding="utf-8") as fh:
@@ -474,10 +665,11 @@ def run_evidence_capture(
         output_dir=config.portable(run_dir),
         notes=notes,
         cancel_requested=cancelled,
+        stop_reason=stop_reason,
+        frame_limit_applied=int(max_frames) if max_frames else None,
+        score_stats=stats,
     )
     with open(reports_dir / "run_summary.json", "w", encoding="utf-8") as fh:
-        import json
-
         json.dump(
             {
                 **result.summary(),

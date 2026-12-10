@@ -205,7 +205,7 @@ Expected results:
 | `verify_environment.py` | `RESULT: READY` |
 | `inspect_checkpoints.py` | `Total : 2 / 2` |
 | `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
-| `pytest tests -q` | `269 passed` |
+| `pytest tests -q` | `292 passed` |
 
 ---
 
@@ -474,7 +474,7 @@ These are implemented behaviours visible in the interface, not documentation cla
   username, interpreter path, FFmpeg binary path and processor brand string are removed
   from every view and export. A scan of all nine pages for eight leak patterns finds zero
   hits — and that scan is a test.
-- **Repository originals are untouched.** All 269 tests pass; `git status` shows only
+- **Repository originals are untouched.** All 292 tests pass; `git status` shows only
   changes inside `CCTV-Vision-AI/`.
 
 ---
@@ -492,7 +492,7 @@ Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
    (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
    misrepresent the original work.
 
-Additionally: this project has **never been executed on Windows**. All 269 tests and
+Additionally: this project has **never been executed on Windows**. All 292 tests and
 all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
 wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
 laptop before the examiners arrive.

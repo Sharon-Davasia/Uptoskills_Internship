@@ -77,15 +77,99 @@ def _alert_timeline(res) -> go.Figure:
     for g in res.grouped_incidents:
         fig.add_vrect(x0=g["start_time_sec"], x1=g["end_time_sec"],
                       fillcolor="rgba(180,35,50,0.10)", line_width=0)
+
+    # Person counts and alert confidences are different quantities on different
+    # scales. They shared one axis with a hard-coded 1.05 ceiling, which flattened
+    # every detection to a spike of height 1 and clipped anything above it. The
+    # threshold value is dropped from the legend; only the confidence is plotted.
+    if fig.data:
+        counts = [r["raw_detections"] for r in records] if records else []
+        top = max([*counts, 1])
+        fig.update_layout(
+            template="plotly_white", height=300, margin=dict(l=8, r=8, t=12, b=8),
+            paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+            xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
+            # 15% headroom above the real maximum instead of a fixed ceiling.
+            yaxis=dict(title="persons detected / frame",
+                       range=[0, max(1.0, top * 1.15)], rangemode="tozero",
+                       dtick=1, gridcolor=theme.GRID, zeroline=False),
+            legend=dict(orientation="h", y=1.14, x=0, font=dict(size=10)),
+            font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
+            hovermode="x unified",
+        )
+    else:
+        fig.update_layout(
+            template="plotly_white", height=300, margin=dict(l=8, r=8, t=12, b=8),
+            paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
+            xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
+            yaxis=dict(title="persons detected / frame", range=[0, 1],
+                       gridcolor=theme.GRID),
+            font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
+        )
+    _restrict_time_range(fig, records, res)
+    return fig
+
+
+def _analysed_range(records, res) -> tuple[float | None, float | None]:
+    """Source-time extent this run actually analysed.
+
+    Derived from the per-frame records when present (authoritative), falling back to
+    the reported analysis window. Used to stop the timeline drifting into hours of
+    source time that were never examined.
+    """
+    ts = [r["timestamp_sec"] for r in (records or []) if r.get("timestamp_sec") is not None]
+    if ts:
+        return min(ts), max(ts)
+    info = getattr(res, "analysis_window", None) or {}
+    if info.get("start_time_sec") is not None and info.get("end_time_sec") is not None:
+        return float(info["start_time_sec"]), float(info["end_time_sec"])
+    return None, None
+
+
+def _restrict_time_range(fig, records, res) -> None:
+    """Clamp the X axis to the analysed source-time range."""
+    lo, hi = _analysed_range(records, res)
+    if lo is None:
+        return
+    if hi <= lo:
+        hi = lo + 1.0
+    pad = max(0.5, (hi - lo) * 0.02)
+    fig.update_xaxes(range=[lo - pad, hi + pad])
+
+
+def _confidence_chart(res) -> go.Figure:
+    """Alert confidences on their own axis — a percentage, not a person count."""
+    fig = go.Figure()
+    if not res.alerts:
+        fig.add_annotation(
+            text=("no alerts fired — nothing to plot on this axis"
+                  if getattr(res, "total_detections", 0) else
+                  "no alerts fired · no person detections in this range"),
+            showarrow=False, y=0.5, yref="paper",
+            font=dict(color="#93a3b8", size=12),
+        )
+    for trigger, colour in (("bike", theme.WARNING), ("grab_run", theme.ERROR)):
+        pts = [a for a in res.alerts if a["trigger"] == trigger]
+        if pts:
+            fig.add_trace(go.Scatter(
+                x=[a["timestamp"] for a in pts],
+                y=[a["confidence"] * 100 for a in pts],
+                mode="markers", name=trigger,
+                marker=dict(size=10, color=colour, symbol="diamond",
+                            line=dict(width=1, color=theme.BORDER)),
+                hovertemplate="t=%{x:.2f}s<br>confidence=%{y:.0f}%<extra></extra>",
+            ))
+    records = getattr(res, "frame_records", None) or []
     fig.update_layout(
-        template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
+        template="plotly_white", height=230, margin=dict(l=8, r=8, t=12, b=8),
         paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
         xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
-        yaxis=dict(title="persons / frame  (alerts plotted as confidence)",
-                   range=[0, 1.05], gridcolor=theme.GRID),
-        legend=dict(orientation="h", y=1.14, x=0, font=dict(size=10)),
+        yaxis=dict(title="alert confidence (%)", range=[0, 105],
+                   ticksuffix="%", gridcolor=theme.GRID),
+        legend=dict(orientation="h", y=1.18, x=0, font=dict(size=10)),
         font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
+    _restrict_time_range(fig, records, res)
     return fig
 
 
@@ -105,6 +189,76 @@ def _zone_occupancy_chart(res) -> go.Figure:
         font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
     )
     return fig
+
+
+def rule_conditions(res) -> list[dict]:
+    """Why the interaction rules could or could not fire, measured from the run.
+
+    The zero-alert outcome has three genuinely different causes and the page used to
+    state none of them precisely. These are counted from the per-frame records, not
+    assumed:
+
+      * detector limitation  — the network found nobody,
+      * tracker limitation   — people were found but never identified,
+      * rule condition       — identities existed but never coexisted in one frame,
+                               which the pairwise rules structurally require.
+    """
+    records = getattr(res, "frame_records", None) or []
+    out: list[dict] = []
+
+    raw_total = getattr(res, "total_detections", 0)
+    tracked_total = getattr(res, "tracked_detections", 0)
+    untracked_total = getattr(res, "untracked_detections", 0)
+    frames = len(records) or getattr(res, "frames_analysed", 0)
+
+    with_one = 0
+    with_two = 0
+    max_simul = 0
+    for r in records:
+        ids = [d.get("track_id") for d in (r.get("detections") or [])
+               if d.get("track_id") is not None]
+        n = len(set(ids))
+        if n >= 1:
+            with_one += 1
+        if n >= 2:
+            with_two += 1
+        max_simul = max(max_simul, n)
+
+    out.append({
+        "stage": "Detector",
+        "result": ("fired: %d raw detections" % raw_total) if raw_total
+                  else "no persons found by the network",
+        "ok": raw_total > 0,
+        "detail": f"{raw_total:,} detections across {frames:,} analysed frames",
+    })
+    out.append({
+        "stage": "Tracker",
+        "result": (f"{tracked_total:,} identified / {untracked_total:,} without an ID")
+                  if raw_total else "nothing to associate",
+        "ok": tracked_total > 0,
+        "detail": (f"{getattr(res, 'unique_track_ids', []) and len(res.unique_track_ids) or 0} "
+                   f"unique ID(s)"),
+    })
+    coexisted = with_two > 0
+    out.append({
+        "stage": "Rule precondition",
+        "result": (f"{with_two:,} frames held two identified persons"
+                   if coexisted else
+                   "never two identified persons in the same frame"),
+        "ok": coexisted,
+        "detail": (f"max simultaneous tracked IDs = {max_simul}; the bike and grab_run "
+                   f"rules compare a pair, so fewer than two identities makes them "
+                   f"unsatisfiable regardless of the footage"),
+    })
+    out.append({
+        "stage": "Interaction rules",
+        "result": (f"{len(res.alerts)} alert(s) fired" if res.alerts
+                   else "no rule satisfied on any frame"),
+        "ok": bool(res.alerts),
+        "detail": ("bike: in-zones<=12 frames, speed>7 px, approach>1.5 px | "
+                   "grab_run: just exited zone, speed>12 px, 2-12 window hits"),
+    })
+    return out
 
 
 def render(device_info) -> None:
@@ -254,8 +408,19 @@ def render(device_info) -> None:
         ui.callout(f"Cannot decode this file: {vmeta.error}", "err", title="Invalid video")
         return
 
-    ui.video_player(source, key="zone_input",
-                    caption=f"Input preview · {Path(str(source)).name} · {ui.media_note(source)}")
+    # Open the player at the selected analysis timestamp. The user may have set the
+    # start offset above; previously the preview always began at 0:00, so the frames
+    # under analysis were never the ones on screen.
+    _preview_start = float(start_seconds or 0.0)
+    _preview_cap = f"Input preview · {Path(str(source)).name} · {ui.media_note(source)}"
+    if _preview_start > 0:
+        _preview_cap += f" · opens at the analysis start ({_preview_start:.1f}s)"
+        ui.callout(
+            f"The player below starts at <b>{_preview_start:.1f}s</b>, the analysis "
+            f"start you selected — not at 0:00. Whatever you see here is the footage "
+            f"that will be analysed.", "info", title="Preview aligned to the analysis window")
+    ui.video_player(source, key="zone_input", caption=_preview_cap,
+                    start_time=_preview_start)
 
     with st.expander("Zone geometry & rule thresholds (from the original script)"):
         zc = st.columns(3, gap="small")
@@ -510,6 +675,59 @@ def _render_result(res) -> None:
         st.plotly_chart(_zone_occupancy_chart(res), use_container_width=True,
                         config={"displayModeBar": False})
         ui.card_close()
+
+    # Alert confidence lives on its own chart: it is a percentage, not a person
+    # count, and mixing the two on one axis was why the shared 1.05 ceiling existed.
+    with st.expander(f"Alert confidence by trigger ({len(res.alerts)} alert(s))",
+                     expanded=bool(res.alerts)):
+        st.plotly_chart(_confidence_chart(res), use_container_width=True,
+                        config={"displayModeBar": False})
+
+    # Which stage actually stopped an alert from firing. Only meaningful when the
+    # run produced no alerts — otherwise the rules did fire and this is noise.
+    if not res.alerts:
+        with st.expander("Why no interaction alert fired — stage by stage",
+                         expanded=True):
+            rows = rule_conditions(res)
+            for row in rows:
+                tone = "ok" if row["ok"] else "warn"
+                st.markdown(
+                    f'<div style="display:flex;gap:.7rem;margin-bottom:.4rem">'
+                    f'{ui.pill(row["stage"], tone)}'
+                    f'<div><div style="font-size:.82rem;color:var(--text)">'
+                    f'{ui.esc(row["result"])}</div>'
+                    f'<div class="cva-tiny">{ui.esc(row["detail"])}</div></div></div>',
+                    unsafe_allow_html=True,
+                )
+            det = rows[0]["ok"]
+            trk = rows[1]["ok"]
+            coe = rows[2]["ok"]
+            if det and trk and not coe:
+                ui.callout(
+                    "<b>This is a rule-condition outcome, not a detector failure.</b> "
+                    "People <i>were</i> detected and identified, but never two at the "
+                    "same time, so the pairwise distance rules had nothing to compare. "
+                    "Zero alerts is therefore the correct result for this footage and "
+                    "these rules — it does not mean the run was broken, and it does not "
+                    "mean nothing happened off-camera.",
+                    "ok", title="Correct zero-alert outcome",
+                )
+            elif det and not trk:
+                ui.callout(
+                    "<b>Tracker limitation.</b> The detector saw people but assigned no "
+                    "identity to any of them, so the temporal rules never ran. This is "
+                    "reported separately from a detector miss because the remedy is "
+                    "different: identity association stabilises with a higher detection "
+                    "confidence and stride 1, not with a lower threshold.",
+                    "warn", title="Tracker could not establish identities",
+                )
+            elif not det:
+                ui.callout(
+                    "<b>Detector limitation.</b> The network returned no persons at all "
+                    "in this range, so no rule could possibly fire. Check the analysed "
+                    "window and the camera angle before adjusting anything.",
+                    "err", title="No detections in the analysed range",
+                )
 
     if res.preview_frames:
         ui.section("Processed frames", "Stills taken from the annotated output")

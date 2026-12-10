@@ -236,6 +236,86 @@ def load_interaction_cases() -> dict[str, InteractionCase]:
     return cases
 
 
+#: The heuristic suspicion threshold used by the original Task 2 pipeline.
+TASK2_SUSPICION_THRESHOLD = 0.62
+
+
+def _num(value) -> float | None:
+    """Parse a CSV cell to float, or None when genuinely unavailable."""
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if f != f:  # NaN
+        return None
+    return f
+
+
+def interaction_case_metrics(case: "InteractionCase") -> dict:
+    """Descriptive metrics computed from the archived reports themselves.
+
+    Every number here is derived from rows that exist in the repository's event and
+    frame CSVs. Nothing is a supervised score: the archived metrics JSON contains
+    only NaN because no ground-truth CSV was ever supplied to the original run, and
+    inventing precision/recall/F1 from unlabelled data would be fabrication.
+
+    Returns a dict with a stable key set so the UI can render it even for a case
+    with no events.
+    """
+    events = case.events or []
+    frames = case.frames or []
+
+    durations = [_num(e.get("duration_sec")) for e in events]
+    durations = [d for d in durations if d is not None]
+
+    scores = [_num(e.get("max_suspicion_score")) for e in events]
+    scores = [s for s in scores if s is not None]
+    high = [s for s in scores if s >= TASK2_SUSPICION_THRESHOLD]
+
+    # Pairwise track IDs observed in the event report — distinct dyads, not frames.
+    pairs = set()
+    for e in events:
+        a, b = e.get("track_id_a"), e.get("track_id_b")
+        if a and b:
+            pairs.add(tuple(sorted((str(a), str(b)))))
+
+    # Frame-report coverage: how much of the source the frame CSV actually spans.
+    span = None
+    fps = None
+    if frames:
+        ts = [_num(f.get("timestamp_sec")) for f in frames]
+        ts = [t for t in ts if t is not None]
+        if ts:
+            span = max(ts) - min(ts)
+        d0 = _num(frames[0].get("timestamp_sec"))
+        idx0 = _num(frames[0].get("frame_idx"))
+        if d0 and idx0 is not None and idx0 > 0:
+            fps = idx0 / d0
+
+    # Ground truth was used only if the metrics file names a CSV.
+    gt = case.metrics.get("gt_csv_used") if case.metrics else None
+    gt_available = bool(gt) and str(gt).lower() not in ("none", "null", "nan", "")
+
+    return {
+        "events": len(events),
+        "mean_duration_sec": (sum(durations) / len(durations)) if durations else None,
+        "longest_duration_sec": max(durations) if durations else None,
+        "high_suspicion_events": len(high),
+        "high_suspicion_threshold": TASK2_SUSPICION_THRESHOLD,
+        "max_suspicion_score": max(scores) if scores else None,
+        "frame_records": len(frames),
+        "frame_report_span_sec": span,
+        "distinct_pairs": len(pairs),
+        "source_fps": fps,
+        "ground_truth_available": gt_available,
+        "ground_truth_source": (str(gt) if gt_available else None),
+        # Supervised metrics stay unavailable — reported, never synthesised.
+        "supervised_metrics_available": gt_available,
+    }
+
+
 def load_interaction_batch_summary() -> list[dict]:
     rows = _read_csv(Path(config.TASK2_DIR / "batch_run_summary.csv"))
     for r in rows:

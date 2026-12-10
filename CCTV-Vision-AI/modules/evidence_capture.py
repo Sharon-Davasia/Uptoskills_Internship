@@ -529,11 +529,14 @@ def _render_video_result(res, cal) -> None:
 def _render_evidence_result(res, cal) -> None:
     ui.section("Evidence capture result", "Full-frame streaming with incident extraction")
 
+    covered = res.frames_processed >= res.total_frames
     ui.stat_row([
         {"label": "Suspected incidents", "value": str(res.alert_count),
          "hint": "episodes captured on trigger", "tone": "err" if res.alert_count else "ok"},
         {"label": "Frames processed", "value": f"{res.frames_processed:,}",
-         "hint": f"of {res.total_frames:,} in source", "tone": "info"},
+         "hint": (f"entire {res.total_frames:,}-frame source"
+                  if covered else f"of {res.total_frames:,} in source"),
+         "tone": "info"},
         {"label": "Processing speed", "value": f"{res.processing_fps:.1f} fps",
          "hint": f"{res.processing_seconds:.1f}s total", "tone": ""},
         {"label": "Threshold", "value": f"{res.threshold:.2f}",
@@ -541,6 +544,22 @@ def _render_evidence_result(res, cal) -> None:
         {"label": "Evidence packages", "value": str(len(res.incidents)),
          "hint": "clip + key frames + CSV/JSON", "tone": ""},
     ])
+
+    # Analyse-the-whole-video vs stopped-early is a different claim. Say which.
+    if getattr(res, "stop_reason", "completed") == "frame_limit":
+        ui.callout(
+            f"Analysis stopped at your <b>frame limit of {res.frames_processed:,}</b>, "
+            f"not at the end of the source video ({res.total_frames:,} frames, "
+            f"{res.total_frames / max(res.source_fps, 1e-6):.1f} s). Only "
+            f"{(res.frames_processed / max(res.total_frames, 1)) * 100:.1f}% of the clip "
+            f"was classified. An incident raised here is real model output on those "
+            f"frames, but nothing after frame {res.frames_processed:,} was examined.",
+            "warn", title="Stopped early — frame limit, not end of video",
+        )
+    elif getattr(res, "stop_reason", "completed") == "cancelled":
+        ui.callout(
+            f"Run cancelled after {res.frames_processed:,} of {res.total_frames:,} frames. "
+            f"Partial result only.", "warn", title="Cancelled")
 
     if not res.incidents:
         ui.callout(
@@ -573,37 +592,87 @@ def _render_evidence_result(res, cal) -> None:
         ui.section("Captured incidents", "Each package was created by this run")
         for inc in res.incidents:
             with st.container():
-                head = st.columns([0.7, 1.3, 1.3, 1, 1, 1], gap="small")
-                tags = ui.pill(f"Incident {inc.incident_number:02d}", "err")
-                if inc.truncated:
-                    tags += " " + ui.pill("truncated at video end", "warn")
+                head = st.columns([0.85, 1.3, 1.3, 1, 1, 1], gap="small")
+                tags = ui.pill(f"Suspected incident {inc.incident_number:02d}", "err")
+                # Truncation reason is three different facts, not one flag.
+                reason = getattr(inc, "truncation_reason", "none")
+                if reason == "frame_limit":
+                    tags += " " + ui.pill("cut by frame limit", "warn")
+                elif reason == "video_end":
+                    tags += " " + ui.pill("video ended mid-episode", "warn")
+                elif reason == "cancelled":
+                    tags += " " + ui.pill("cancelled", "warn")
                 head[0].markdown(tags, unsafe_allow_html=True)
-                head[1].markdown(f'<div class="cva-mono">frames {inc.start_frame:,}–{inc.end_frame:,}</div>',
-                                 unsafe_allow_html=True)
-                head[2].markdown(f'<div class="cva-mono">{inc.start_time_sec:.2f}s – {inc.end_time_sec:.2f}s</div>',
-                                 unsafe_allow_html=True)
+                head[1].markdown(
+                    f'<div class="cva-mono">buffer {inc.start_frame:,} · '
+                    f'<b>trigger {inc.trigger_frame:,}</b> · end {inc.end_frame:,}</div>',
+                    unsafe_allow_html=True)
+                head[2].markdown(
+                    f'<div class="cva-mono">trigger {inc.trigger_time_sec:.2f}s · '
+                    f'end {inc.end_time_sec:.2f}s</div>',
+                    unsafe_allow_html=True)
                 head[3].markdown(f'<div class="cva-mono">peak {inc.peak_score:.3f}</div>',
                                  unsafe_allow_html=True)
                 head[4].markdown(f'<div class="cva-mono">mean {inc.mean_score:.3f}</div>',
                                  unsafe_allow_html=True)
-                head[5].markdown(f'<div class="cva-mono">{inc.event_frames} frames</div>',
-                                 unsafe_allow_html=True)
+                head[5].markdown(
+                    f'<div class="cva-mono">{inc.event_frames} frames<br>'
+                    f'<span class="cva-tiny">{getattr(inc, "pre_roll_frames", 0)} pre-roll</span></div>',
+                    unsafe_allow_html=True)
 
-                vc, kc = st.columns([1.4, 1], gap="medium")
-                with vc:
+                if reason == "frame_limit":
+                    ui.callout(
+                        f"This episode ends at frame {inc.end_frame:,} because the "
+                        f"<b>frame limit stopped the run</b>, not because the source "
+                        f"video ended. The last "
+                        f"{max(0, inc.event_frames - inc.pre_roll_frames)} analysed "
+                        f"frames are a truncated episode.",
+                        "warn", title="Episode cut by the frame limit",
+                    )
+                elif reason == "video_end":
+                    ui.callout(
+                        f"This episode reaches the <b>genuine end of the source video</b> "
+                        f"at frame {inc.end_frame:,}; the post-roll could not be "
+                        f"captured.", "warn", title="Episode reaches end of video")
+
+                # The trigger frame is the primary evidence: it is the frame whose
+                # score satisfied the rule. Pre-roll frames precede it and are only
+                # context.
+                tc, pc = st.columns([1.1, 1], gap="medium")
+                with tc:
+                    trig = config.resolve_portable(getattr(inc, "trigger_frame_image", None))
+                    if trig and Path(trig).exists():
+                        st.image(str(trig), use_container_width=True,
+                                 caption=f"TRIGGER frame {inc.trigger_frame:,} · "
+                                         f"score {inc.trigger_score:.3f} · "
+                                         f"t={inc.trigger_time_sec:.2f}s")
+                    pre = [p for p in inc.key_frames
+                           if Path(config.resolve_portable(p) or p).exists()
+                           and Path(str(config.resolve_portable(p) or p)).name
+                           != Path(str(trig)).name] if trig else []
+                    if pre:
+                        st.markdown(
+                            '<div class="cva-tiny">Pre-roll / context frames below — '
+                            'these precede the trigger and are buffered history, not the '
+                            'event itself.</div>', unsafe_allow_html=True)
+
+                with pc:
                     clip_path = config.resolve_portable(inc.clip)
                     if clip_path and clip_path.exists():
                         ui.video_player(clip_path, key=f"ev_clip_{inc.incident_number}",
                                         caption=f"Evidence clip · {ui.media_note(clip_path)}")
                     else:
                         ui.callout("Clip file missing.", "err")
-                with kc:
-                    kf = [p for p in inc.key_frames
+                    kf = [str(config.resolve_portable(p) or p) for p in inc.key_frames
                           if (config.resolve_portable(p) or Path(p)).exists()]
-                    kf = [str(config.resolve_portable(p) or p) for p in kf]
                     if kf:
-                        st.image(kf[:2], use_container_width=True,
-                                 caption=[Path(p).name for p in kf[:2]])
+                        labels = [
+                            f"{Path(p).name.split('_frame')[-1][:6]} · "
+                            f"{'trigger' if 'frame' in Path(p).name and str(inc.trigger_frame).zfill(6) in Path(p).name else 'context'}"
+                            for p in kf[:4]
+                        ]
+                        for p, lb in zip(kf[:4], labels):
+                            st.image(p, use_container_width=True, caption=lb)
                     dj, dc = st.columns(2, gap="small")
                     if inc.json_path and Path(inc.json_path).exists():
                         dj.download_button("JSON", Path(inc.json_path).read_bytes(),
@@ -623,6 +692,45 @@ def _render_evidence_result(res, cal) -> None:
                 for i, p in enumerate(all_kf):
                     with cols[i % 5]:
                         st.image(p, use_container_width=True, caption=Path(p).name[:26])
+
+    # Honest disclosure of what an incident does and does not mean. The classifier
+    # is uncalibrated and demonstrably saturates on some footage; an examiner must
+    # see both facts next to the alert.
+    stats = getattr(res, "score_stats", None) or {}
+    disc = [
+        "<b>This is a suspected incident, not a proven offence.</b> The classifier "
+        "raises suspicion from a frame score; it does not identify a person, an "
+        "object or an action, and it cannot establish that a crime occurred.",
+        "<b>False positives are expected.</b> The original work recorded a confusion "
+        "matrix of 116 TN / <b>64 FP</b> / 10 FN / 690 TP at its calibrated operating "
+        "point — roughly 36% of normal validation frames were labelled positive.",
+    ]
+    if stats.get("saturation_warning"):
+        disc.append(
+            f"<b>Score saturation on this clip.</b> Across {stats.get('n_frames', 0):,} "
+            f"analysed frames the score varied by only std "
+            f"{stats.get('std', 0):.4f} (range "
+            f"{stats.get('min', 0):.3f}–{stats.get('max', 0):.3f}) and "
+            f"{stats.get('fraction_at_or_above_threshold', 0) * 100:.0f}% of frames sat "
+            f"at or above the {res.threshold:.2f} threshold. A score that barely moves "
+            f"cannot separate an empty scene from an incident, so any alert here should "
+            f"be treated as a possible false positive."
+        )
+    if not str(getattr(res, "calibration_mode", "")).lower().startswith("calibrat"):
+        disc.append(
+            "<b>Uncalibrated inference.</b> The original pipeline applied a per-domain "
+            "isotonic regression before thresholding. Those fitted calibrators were "
+            "never saved with the checkpoint, so this run thresholds the raw softmax at "
+            "a provisional value. The historical 91.59% frame / 93.18% video accuracy "
+            "figures therefore do <i>not</i> describe this configuration."
+        )
+    disc.append(
+        "<b>Training-domain limit.</b> The checkpoint was trained on street-level and "
+        "retail CCTV. It was not trained on laundromat or store-room scenes shot from "
+        "this angle, and its output on such footage is not covered by any validation."
+    )
+    ui.callout("<br><br>".join(disc), "warn",
+               title="What a suspected incident does NOT mean")
 
     ui.section("Exports", "Run-level reports")
     _downloads(res)

@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 269 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 292 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
@@ -431,6 +431,86 @@ processed and an FPS figure roughly 13× too high.
 
 ---
 
+## L24 — The Module A classifier saturates and raises false incidents
+
+**Impact: high — this is the reason a suspected incident can appear on an empty room.**
+
+Measured directly on this host. A verified-empty frame of `Burglary066` (frame 1 of an
+empty laundromat) scores **0.9954**. Inputs containing no scene content at all score
+almost as high:
+
+| Input | Raw P(suspected) |
+|---|---|
+| Pure black | 0.928 |
+| Pure white | 0.813 |
+| Mid grey | 0.790 |
+| Uniform noise | 1.000 |
+
+Sampled across the archived clips, Burglary066 never leaves 0.992–0.999 and SN_64
+never leaves 0.872–0.934 — both 100 % above the 0.50 threshold. Only NS_26 (0.025–
+0.111) behaves like a discriminator.
+
+The mechanism is a large constant bias on the positive class: scaling a real
+empty-room tensor to zero only moves the score from 0.995 to 0.824. The original
+pipeline masked this with a **fitted isotonic calibrator** that was never saved (see
+L1). Without it, the raw softmax is not usable as a probability on this footage, and
+the temporal vote cannot help because every frame in the window is positive.
+Narrowing the vote window or raising the threshold was **not** done: that would be
+tuning to the test clip, and it would not fix a score that cannot separate the classes.
+
+**What the application now does about it:** every run computes the score distribution
+of the frames it actually analysed and emits a `saturation_warning` plus a run note
+when the standard deviation is below 0.02. The UI states, next to the alert, that a
+near-constant score cannot distinguish an empty room from an incident and that the
+alert should be treated as a possible false positive. The original confusion matrix
+(116 TN / 64 FP / 10 FN / 690 TP, ≈36 % of normal validation frames labelled positive)
+is quoted at the same point.
+
+**What would fix it:** the original validation split plus the fitted isotonic
+regressors, or retraining with the saturation-aware loss that produced the val_acc
+0.939 figure. Neither is possible here: no ground truth ships with the repository and
+retraining is out of scope.
+
+---
+
+## L25 — Module A frame indexing and truncation are now explicit
+
+**Impact: low, now that the three moments are named separately.**
+
+A suspected-incident episode involves three distinct frames, and conflating them made
+a 366-byte report misleading:
+
+* `start_frame` — first frame of the evidence buffer (earliest pre-roll),
+* `trigger_frame` — the frame whose score satisfied the rule. **This is the primary
+  evidence thumbnail**, and it is also the first key frame,
+* `end_frame` — where the episode or the analysis stopped.
+
+A user frame limit and a genuine end-of-video also used to share one `truncated` flag.
+They are now `truncation_reason ∈ {frame_limit, video_end, cancelled}`, and
+`truncated_at_video_end` is false when a limit stopped the run.
+
+Frame 1 is at source time 0.000 s. The original used `frame_index / fps` on a 1-based
+counter, which placed frame 1 at 0.0333 s and made every reported timestamp one frame
+late relative to what a player seeks to.
+
+---
+
+## L26 — Module B has no ground truth, so it has no accuracy
+
+**Impact: medium — the module cannot report precision, recall, F1 or MAE.**
+
+`gt_csv_used` is `null` in all three archived `metrics_summary.json` files, so the
+original pipeline left every supervised metric as `NaN`. The repository contains no
+per-event ground-truth CSV to recompute them from.
+
+The page therefore reports six **descriptive** values computed from the archived CSVs
+(event count, mean and longest duration, high-suspicion count, frame-report rows,
+ground-truth availability) and keeps the five `NaN` metrics in a clearly labelled
+expander, printed as `unavailable (NaN)`. Synthesising a supervised score from
+unlabelled data would be fabrication and is not done.
+
+---
+
 ## Summary for an examiner
 
 | Question | Honest answer |
@@ -448,6 +528,10 @@ processed and an FPS figure roughly 13× too high.
 | Do repository videos play in a browser now? | Yes — they are converted to H.264/yuv420p/faststart on demand; verified by re-probing the output, not by watching a player |
 | Does Module D detect people reliably? | Yes at normal distances; **weakly on steep overhead views** — measured 0.12–0.51 confidence on Robbery020 |
 | Does a zero count mean the code is broken? | No — raw vs tracked vs untracked are now reported separately, with the analysis window stated |
+| Can a suspected incident appear on an empty room? | Yes — the Module A classifier saturates (empty frame scores 0.995); measured, disclosed in the UI and in every report |
+| Does the app claim a theft occurred? | No — overlays and reports say "suspected incident", and state that it is not a legal finding |
+| Is a frame limit ever reported as the video ending? | No — `truncation_reason` separates `frame_limit` from `video_end` |
+| Do Module B's cards show fake accuracy? | No — six descriptive values from real CSVs; the five supervised metrics are in an expander as unavailable |
 | Do the per-detection records match the totals? | Yes — each record carries its genuine tracker ID or `null`, and the records reconcile with the aggregates frame by frame |
 | Were detection thresholds lowered to force results? | No — the tracker config and thresholds are original and are displayed |
 | Is personal information exposed on screen? | No — zero hits across all nine pages for paths, username, interpreter, FFmpeg binary and CPU brand |
