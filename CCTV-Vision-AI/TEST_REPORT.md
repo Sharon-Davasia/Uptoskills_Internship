@@ -25,11 +25,12 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_ui_navigation.py` | 31 | 31 | 0 | 0 |
 | `test_runtime_acceptance.py` | 71 | 71 | 0 | 0 |
 | `test_zone_detection_correctness.py` | 21 | 21 | 0 | 0 |
-| **Total** | **253** | **253** | **0** | **0** |
+| `test_zone_frame_accounting_and_callbacks.py` | 16 | 16 | 0 | 0 |
+| **Total** | **269** | **269** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-253 passed in 197.57s
+269 passed in 574.52s
 ```
 
 The 31 tests in `test_portability.py` were added in the final pass and cover what had
@@ -469,6 +470,106 @@ UI and written into every report.
 No detection accuracy is claimed: the clip has no per-frame ground truth. The
 numbers above are detector output and tracker behaviour, which is exactly what an
 examiner can re-verify from the per-frame CSV.
+
+---
+
+## 7c. Zone Violation Detection — final correctness pass
+
+Four residual defects found while auditing §7b. Each was reproduced first, then
+fixed, then re-measured. No threshold, weight, UI design or dependency changed.
+
+### 7c.1 `frames_processed` described the source index, not the run
+
+When a start offset is selected, `frame_idx` walks the **absolute** source frame
+number. It was used for `frames_processed`, for processing FPS, for the progress
+bar and for the on-video FPS readout. A 140-frame run beginning at 150 s in a
+12 fps clip therefore reported **1801 frames processed** and an FPS figure
+inflated by the same factor (~13×).
+
+| Quantity | Before (140 frames from 150 s) | After |
+|---|---|---|
+| `frames_processed` | 1801 | **140** |
+| progress first → last | 1801 → 1940 | **1 → 140** |
+| progress fraction last | ≪ 1.0 | **1.0** |
+| `processing_fps` | index-derived, ~13× high | **1.83** (real) |
+
+Frames are now counted by a dedicated `processed_count` that increments once per
+decoded frame (and is rolled back when the frame limit rejects a frame), and a
+`_progress_args()` helper supplies `(fraction, done, total, elapsed)` with the
+denominator being the frame limit, or the frames *remaining from the offset* when
+no limit is set. Absolute indices are retained for evidence filenames and
+timestamps: `start_frame` 1801 → `end_frame` 1940, with
+`analysis_window.first_source_frame == 1801` and `start_time_sec == 150.0`.
+
+### 7c.2 Per-detection records carried no tracking ID
+
+`reconcile()` matched raw detections against tracker output to produce the
+aggregate counts but never wrote the association back, so every per-frame JSON
+record read `"track_id": null` even when the tracker had identified that person.
+The aggregates were right while the individual evidence was wrong — the opposite
+of what an examiner needs.
+
+`reconcile()` now stamps the genuinely associated ID onto the matched raw record
+(the same `_overlap_score > 0.3` match that decides the counts). Verified on a
+3-detection/2-track frame: IDs `1` and `2` assigned, the third stays `None`;
+records-with-an-ID equals `n_tracked`, records-without equals `n_untracked`, and
+`n_raw == n_tracked + n_untracked`. A test asserts this agreement frame by frame
+across a 120-frame run, and separately that the exported `track_ids` string equals
+the set of non-null IDs in that frame's detail records. **No ID is ever invented
+for an unmatched detection.**
+
+### 7c.3 The capture hook landed *after* the tracker from run 2 onward
+
+Tracker callbacks stay registered on the model after `track()` returns (§7b), so
+at the start of the second run the post-process chain is already
+`[base, tracker]`. `add_callback` appends, so the capture hook went in **last** —
+the hook then observed results the tracker had already rewritten, and the "raw"
+counts silently became tracked counts. Tracker callbacks accumulate, so the hook
+kept sliding further back: measured positions **`[1, 2, 2, 2]`** across four runs.
+
+`attach()` now removes any existing hook and `insert(0, ...)`s it ahead of every
+tracker registration. Measured on runs 1–4: **`[0, 0, 0, 0]`**, with the hook
+observed executing before the tracker callbacks.
+
+Cleanup was also moved from after the loop into the loop's `finally`. Previously a
+cancelled, failed or frame-limited run left the hook attached and contaminated the
+next run. `detach()` is now identity-based and idempotent, so the `finally` path is
+safe on every exit. Verified in three separate runs: normal completion, a
+simulated mid-run `RuntimeError`, and a mid-run cancel — **leaked hooks: 0** in all
+three, and the model remained usable afterwards.
+
+`_dedupe_tracker_callbacks` was also keyed on the underlying function's
+`__module__.__qualname__` rather than the callback's repr, because the tracker
+registration is a `functools.partial` whose repr differs per instance. Verified
+collapsing a corrupted chain of 2 tracker callbacks back to 1.
+
+### 7c.4 Regression tests
+
+`tests/test_zone_frame_accounting_and_callbacks.py` — **16 tests**, all on the real
+checkpoint and real repository footage where inference is involved:
+
+* relative frame count, absolute indices preserved, FPS from the relative count,
+  progress `1..N` reaching exactly 1.0, `_progress_args` with and without a limit,
+  wall-clock duration;
+* matched detection receives its ID, unmatched detection does not, per-frame
+  records agree with aggregates, CSV agrees with JSON;
+* hook position 0 on the first run, position 0 on four consecutive
+  `reset_tracker` + `attach` + `track` cycles, detach after a successful run, after
+  an exception, after a cancel, and stable counts across repeated identical runs.
+
+Each test was verified to **fail** when the corresponding old behaviour is
+reinstated (append instead of insert → positions `[1,2,2,2]`; absolute-index
+frame count → 1940 instead of 140; unstamped records → `track_id` `None` where a
+genuine ID exists).
+
+### Suite status after this pass
+
+| Check | Result |
+|---|---|
+| `pytest tests/ -q` | **269 passed** in 575 s (253 before + 16 new) |
+| `pyflakes` over `inference/ modules/ core/ tests/ scripts/ app.py` | clean |
+| `scripts/smoke_test.py` | **ALL CHECKS PASSED** (video decodable, H.264, browser-compatible) |
+| 140-frame run from 150 s | 140 processed, 44 records with IDs, IDs `[1,2,5]`, 0 leaked hooks |
 
 ## 8. Tests NOT executed on this host
 

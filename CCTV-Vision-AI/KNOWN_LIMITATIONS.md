@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 253 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 269 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
@@ -400,7 +400,34 @@ re-register the tracker on every subsequent call. Several stacked tracker
 callbacks then post-process each frame repeatedly, producing **duplicate boxes for
 one person** and inflating the ID counter. `reset_tracker()` therefore resets the
 tracker instances without discarding the predictor, and deduplicates any
-callbacks it finds.
+callbacks it finds. The dedupe keys on the underlying function's
+`__module__.__qualname__`, not the callback's repr, because the tracker
+registration is a `functools.partial` whose repr differs per instance.
+
+**Callback ordering is not guaranteed by `add_callback`.** Because those tracker
+callbacks are still present when a second run starts, appending the pre-tracker
+capture hook would place it *behind* the tracker — the hook would then read
+results the tracker had already rewritten, so "raw" counts would silently equal
+tracked counts from run 2 onward. Measured hook positions with a plain append:
+`[1, 2, 2, 2]` across four runs. The hook is therefore inserted at index 0, giving
+`[0, 0, 0, 0]`. Detaching must happen in a `finally` block, or a cancelled or
+failed run leaves the hook attached for the next run.
+
+---
+
+## L23 — `frames_processed` is relative to the start offset, not a source index
+
+**Impact: low, but the two numbers must not be confused.**
+
+A run beginning at a start timestamp decodes only part of the source file. The
+report distinguishes them explicitly: `frames_processed` counts only the frames
+this run decoded (140 for a 140-frame run), while `start_frame` / `end_frame` and
+`analysis_window.first_source_frame` carry the **absolute** source indices
+(1801 → 1940 for a run from 150 s at 12 fps). Processing FPS and progress are
+derived from the relative count; evidence timestamps use the absolute index.
+
+Before this distinction was made, a 140-frame run from 150 s reported 1801 frames
+processed and an FPS figure roughly 13× too high.
 
 ---
 
@@ -421,6 +448,7 @@ callbacks it finds.
 | Do repository videos play in a browser now? | Yes — they are converted to H.264/yuv420p/faststart on demand; verified by re-probing the output, not by watching a player |
 | Does Module D detect people reliably? | Yes at normal distances; **weakly on steep overhead views** — measured 0.12–0.51 confidence on Robbery020 |
 | Does a zero count mean the code is broken? | No — raw vs tracked vs untracked are now reported separately, with the analysis window stated |
+| Do the per-detection records match the totals? | Yes — each record carries its genuine tracker ID or `null`, and the records reconcile with the aggregates frame by frame |
 | Were detection thresholds lowered to force results? | No — the tracker config and thresholds are original and are displayed |
 | Is personal information exposed on screen? | No — zero hits across all nine pages for paths, username, interpreter, FFmpeg binary and CPU brand |
 | Can a case export silently lose files? | No — the ZIP carries a manifest and the UI flags partial exports |

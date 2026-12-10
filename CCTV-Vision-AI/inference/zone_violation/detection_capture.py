@@ -49,7 +49,9 @@ class FrameDetections:
 
     frame_index: int
     timestamp: float
-    #: every person the network returned above the confidence threshold
+    #: every person the network returned above the confidence threshold.
+    #: After ``reconcile()`` each entry carries ``track_id`` when the tracker
+    #: associated it, and ``None`` when it did not — never an invented value.
     raw: list[dict] = field(default_factory=list)
     #: the subset the tracker actually identified (``track_id`` is never None here)
     tracked: list[dict] = field(default_factory=list)
@@ -129,21 +131,35 @@ class DetectionCapture:
 
     # -- lifecycle ---------------------------------------------------------
     def attach(self, model) -> None:
-        if getattr(model, "predictor", None) is not None and self._attached:
-            self._raw = []
-            self._captured_any = False
-            return
-        model.add_callback("on_predict_postprocess_end", self._hook)
+        """Register the capture hook so it runs BEFORE any tracker callback.
+
+        Order matters and is not guaranteed by ``add_callback``: the tracker
+        callbacks stay registered on the model after ``track()`` returns, so on a
+        second run the list is already ``[base, tracker]`` and a plain append puts
+        the hook *after* the tracker — the hook would then capture already-tracked
+        results and the raw counts would silently be wrong from run 2 onward.
+        The hook is therefore removed if present and inserted at the front, ahead
+        of every tracker registration.
+        """
+        self._remove_hook(model)
+        model.callbacks["on_predict_postprocess_end"].insert(0, self._hook)
         self._attached = True
 
-    def detach(self, model) -> None:
-        """Remove the callback so later ``predict()`` calls are unaffected."""
+    def _remove_hook(self, model) -> None:
         try:
             cbs = model.callbacks.get("on_predict_postprocess_end", [])
-            if self._hook in cbs:
-                cbs.remove(self._hook)
+            for existing in [c for c in cbs
+                             if getattr(getattr(c, "func", c), "__self__", None) is self]:
+                cbs.remove(existing)
         except Exception:
             pass
+
+    def detach(self, model) -> None:
+        """Remove the callback so later ``predict()`` calls are unaffected.
+
+        Idempotent and safe to call from a ``finally`` block.
+        """
+        self._remove_hook(model)
         self._attached = False
 
     def reset(self) -> None:
@@ -202,6 +218,11 @@ class DetectionCapture:
                     best_i, best_score = i, score
             if best_i is not None and best_score > 0.3:
                 matched.add(best_i)
+                # Stamp the genuinely associated tracker ID onto the raw record.
+                # Without this the per-frame JSON reported every detection as
+                # track_id=None even when the tracker had identified it, so the
+                # individual records disagreed with the aggregate counts.
+                det.raw[best_i]["track_id"] = t["track_id"]
         det.untracked = [r for i, r in enumerate(det.raw) if i not in matched]
         if det.raw and not identified:
             det.tracker_note = (
@@ -355,10 +376,14 @@ def _dedupe_tracker_callbacks(model) -> None:
             keep: list = []
             for cb in cbs:
                 target = getattr(cb, "func", cb)
-                key = f"{getattr(target, '__module__', '')}.{getattr(target, '__qualname__', target)}"
+                # The tracker registration is a functools.partial over the same
+                # function, so identity is the function's own module+qualname —
+                # NOT the callback's repr, which differs per partial instance.
+                key = f"{getattr(target, '__module__', '')}." \
+                      f"{getattr(target, '__qualname__', target)}"
                 if "track" in key.lower():
                     if key in seen:
-                        continue  # drop the duplicate
+                        continue  # drop the duplicate registration
                     seen.add(key)
                 keep.append(cb)
             model.callbacks[event] = keep

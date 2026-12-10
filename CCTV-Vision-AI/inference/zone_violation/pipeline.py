@@ -219,6 +219,21 @@ class ZoneRunResult:
         }
 
 
+def _progress_args(done: int, max_frames: int | None, start_frame: int,
+                   total_frames: int, elapsed: float) -> tuple[float, int, int, float]:
+    """Progress as (fraction, frames_done, frames_total, elapsed).
+
+    ``frames_done`` counts only frames processed since the selected start offset,
+    so a run beginning at 150 s in a 320 s clip reports 1..N, not 1801..N. The
+    denominator is the frame limit when one is set, otherwise the number of
+    frames remaining from the start offset.
+    """
+    total = int(max_frames) if max_frames else max(0, int(total_frames) - int(start_frame) + 1)
+    total = max(total, 1)
+    frac = min(1.0, done / total) if total > 0 else 0.0
+    return frac, int(done), int(total), float(elapsed)
+
+
 def _ordinal(n: int) -> str:
     if 10 <= n % 100 <= 20:
         return f"{n}th"
@@ -335,6 +350,8 @@ def run_zone_detection(
     last_analysis_frame = 0
     frame_idx = first_frame_index - 1
     analysed_since_start = 0
+    #: frames decoded and written by this run (relative count, not a source index)
+    processed_count = 0
     analysed_frames = 0
     cancelled = False
 
@@ -352,7 +369,7 @@ def run_zone_detection(
 
     # Pre-tracker capture: one forward pass, two views of it.
     capture = DetectionCapture()
-    capture.attach(model)
+    capture.attach(model)  # detached in the finally block of the run loop
     t0 = time.perf_counter()
 
     try:
@@ -366,9 +383,11 @@ def run_zone_detection(
                 break
             frame_idx += 1
             analysed_since_start += 1
+            processed_count += 1
             if max_frames and analysed_since_start > max_frames:
                 frame_idx -= 1
                 analysed_since_start -= 1
+                processed_count -= 1
                 notes.append(
                     f"Frame limit reached ({max_frames} frames from the start offset); "
                     f"remaining video not analysed."
@@ -396,8 +415,9 @@ def run_zone_detection(
                     if writer is not None:
                         writer.write(stale)
                     if progress_cb is not None:
-                        frac = min(1.0, frame_idx / total) if total > 0 else 0.0
-                        progress_cb(frac, frame_idx, total, time.perf_counter() - t0)
+                        progress_cb(*_progress_args(
+                            analysed_since_start, max_frames, first_frame_index,
+                            total, time.perf_counter() - t0))
                     continue
                 # nothing processed yet — fall through and process this frame
                 run_detection_this_frame = True
@@ -473,7 +493,9 @@ def run_zone_detection(
                     save_jpeg(frame, sp)
                     snapshots.append(str(sp))
 
-            fps_now = frame_idx / max(time.perf_counter() - t0, 1e-6)
+            # Frames THIS run processed over elapsed time — not the absolute index,
+            # which would overstate throughput when starting from an offset.
+            fps_now = processed_count / max(time.perf_counter() - t0, 1e-6)
             annotated = draw_frame(
                 frame, tracks, display_violations, zone_info, pixel_zones,
                 frame_idx, fps_now, cooldown_frac=cooldown_frac,
@@ -491,21 +513,32 @@ def run_zone_detection(
                 writer.write(annotated)
 
             # A few real frames for in-app preview (no video seek needed).
-            if len(preview_frames) < 6 and frame_idx % max(1, (max_frames or total or 6) // 6) == 0:
+            if len(preview_frames) < 6 and processed_count % max(1, (max_frames or total or 6) // 6) == 0:
                 pp = run_dir / "snapshots" / f"preview_frame{frame_idx:06d}.jpg"
                 save_jpeg(annotated, pp, quality=85)
                 preview_frames.append(str(pp))
 
             if progress_cb is not None:
-                frac = min(1.0, frame_idx / total) if total > 0 else 0.0
-                progress_cb(frac, frame_idx, total, time.perf_counter() - t0)
+                progress_cb(*_progress_args(
+                    analysed_since_start, max_frames, first_frame_index,
+                    total, time.perf_counter() - t0))
     finally:
+        # Cleanup must run on EVERY exit path — normal completion, cancel,
+        # exceptions and the frame-limit break. Leaving the capture hook attached
+        # would contaminate the next run's raw counts.
         cap.release()
+        try:
+            capture.detach(model)
+        except Exception:
+            pass
         video_info = writer.close() if writer is not None else {}
 
     elapsed = time.perf_counter() - t0
-    if frame_idx == 0:
-        raise ValueError("No frames were decoded from the video.")
+    if processed_count == 0:
+        raise ValueError(
+            "No frames were decoded from the video"
+            + (f" at the start offset of {start_seconds:.1f}s." if start_seconds else ".")
+        )
 
     if frame_stride > 1:
         # Speed is only half the story: striding changes what the heuristics see,
@@ -515,7 +548,8 @@ def run_zone_detection(
         max_gap_src = config.ZONE_INTERP_MAX_GAP * frame_stride
         notes.append(
             f"Frame stride = {frame_stride}: the network and the temporal rules ran on "
-            f"every {_ordinal(frame_stride)} frame ({analysed_frames} of {frame_idx} frames). "
+            f"every {_ordinal(frame_stride)} frame ({analysed_frames} of "
+            f"{processed_count} processed frames). "
             "Output video still contains every frame at source fps."
         )
         notes.append(
@@ -548,9 +582,7 @@ def run_zone_detection(
             f"({video_info.get('encoder')}); it may not play inline in every browser."
         )
 
-    # Detach the pre-tracker hook so later predict() calls are unaffected.
-    capture.detach(model)
-
+    # The pre-tracker hook was detached in the finally block above.
     present = [n for n in raw_per_frame if n > 0]
     present_tracked = [n for n in tracked_per_frame if n > 0]
     # A detection without a tracking ID is a genuine detection, not a zero.
@@ -580,9 +612,13 @@ def run_zone_detection(
         proc_height=proc_h,
         source_fps=src_fps,
         total_frames=total,
-        frames_processed=frame_idx,
+        # `frames_processed` is the number of frames this run actually decoded and
+        # wrote, NOT the absolute source index. Starting at 150 s used to report
+        # 1801 frames processed for a 140-frame run, which also inflated the
+        # derived FPS by the same factor.
+        frames_processed=processed_count,
         processing_seconds=elapsed,
-        processing_fps=frame_idx / elapsed if elapsed > 0 else 0.0,
+        processing_fps=processed_count / elapsed if elapsed > 0 else 0.0,
         frames_analysed=analysed_frames,
         frame_stride=int(frame_stride),
         start_frame=int(first_frame_index),

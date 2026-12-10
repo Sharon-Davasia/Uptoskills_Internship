@@ -263,8 +263,39 @@ Documented changes, all in `MODEL_VERIFICATION.md` and the Documentation page:
 8. Tracker state is explicitly reset per run, without discarding the predictor
    (discarding it makes Ultralytics re-register tracker callbacks, which produced
    duplicate boxes for one person).
+9. The pre-tracker capture hook is **inserted at index 0**, not appended. Tracker
+   callbacks persist on the model between runs, so an append put the hook behind
+   the tracker and "raw" counts silently became tracked counts from run 2 onward.
+   Measured, a plain append gave hook positions `[1, 2, 2, 2]` over four runs;
+   inserting gives `[0, 0, 0, 0]`.
+10. The hook is detached in a `finally` block, so a cancelled, failed or
+    frame-limited run cannot leak it into the next run.
+11. `frames_processed`, processing FPS and progress count frames **decoded by this
+    run** (`processed_count`), while `start_frame` / `end_frame` and
+    `analysis_window.first_source_frame` keep the absolute source indices for
+    evidence timestamps.
+12. Matched raw detections carry their genuinely associated `track_id` in the
+    per-frame JSON; unmatched ones stay `null`.
 
 Source thresholds were **not** retuned.
+
+### "How do you know the raw counts are really pre-tracker?"
+
+Measured, not assumed. The hook was instrumented to print its position in the
+`on_predict_postprocess_end` chain and the order callbacks actually executed. With
+the fix the order is `['CAPTURE', tracker, tracker]` and `capture_index = 0` on
+every one of four consecutive `reset_tracker` + `attach` + `track` cycles. The
+same test asserts the position is 0 on each cycle, so a regression fails rather
+than silently degrading.
+
+### "Why did a 140-frame run report 1801 frames processed?"
+
+It did — that was a bug and it is fixed. `frame_idx` walks the absolute source
+frame number when a start offset is used, and it had been reused as the
+frames-processed counter. A 140-frame run from 150 s at 12 fps now reports **140**
+frames processed, an FPS of 1.83 (real), and progress 1 → 140 reaching 1.0, while
+`start_frame` 1801 → `end_frame` 1940 still pin the evidence to the right moment
+in the source file.
 
 ---
 
