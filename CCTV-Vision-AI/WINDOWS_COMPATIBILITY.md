@@ -26,8 +26,9 @@ Five pins publish **no wheels for Python 3.10**; their `requires_python` is `>=3
 
 | Package | Pin | `requires_python` |
 |---|---|---|
-| numpy | 2.4.6 | `>=3.11` |
-| pandas | 3.1.2 | `>=3.11` |
+| numpy | 1.26.4 | `>=3.9` |
+| pandas | 2.2.3 | `>=3.9` |
+| pyarrow | 19.0.1 | `>=3.9` |
 | scikit-learn | 1.9.1 | `>=3.11` |
 | pillow | 13.0.0 | `>=3.11` |
 | streamlit | 1.68.0 | `>=3.11` |
@@ -53,16 +54,17 @@ The earlier `>= 3.10` gate was wrong for this pin set and has been corrected.
 | torch | 2.3.1 | `torch-2.3.1-cp311-cp311-win_amd64.whl` | Imported, ran inference | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | torchvision | 0.18.1 | `torchvision-0.18.1-cp311-cp311-win_amd64.whl` | Imported, used for EfficientNet-B0 | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | ultralytics | 8.4.53 | `ultralytics-8.4.53-py3-none-any.whl` (pure Python) | Loaded checkpoint, ran tracking | **VERIFIED (Linux) / UNTESTED (Windows)** |
-| numpy | 2.4.6 | `numpy-2.4.6-cp311-cp311-win_amd64.whl` | Core numerics everywhere | **VERIFIED (Linux) / UNTESTED (Windows)** |
-| opencv-python | 5.1.0.95 | `opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl` | Decoded/encoded video, optical flow | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| numpy | 1.26.4 | `numpy-1.26.4-cp311-cp311-win_amd64.whl` | Core numerics everywhere; held on the 1.x line | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| opencv-python | 4.11.0.86 | `opencv_python-4.11.0.86-cp37-abi3-win_amd64.whl` | Decoded/encoded video, optical flow | **VERIFIED (Linux, headless build) / UNTESTED (Windows)** |
 | pillow | 13.0.0 | `pillow-13.0.0-cp311-cp311-win_amd64.whl` | Image conversion in preprocessing | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | scikit-learn | 1.9.1 | `scikit_learn-1.9.1-cp311-cp311-win_amd64.whl` | Imported (calibration **not** used) | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | streamlit | 1.68.0 | `streamlit-1.68.0-py3-none-any.whl` (pure Python) | Served all nine pages | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | plotly | 7.2.0 | `plotly-7.2.0-py3-none-any.whl` (pure Python) | Rendered every chart | **VERIFIED (Linux) / UNTESTED (Windows)** |
-| pandas | 3.1.2 | `pandas-3.1.2-cp311-cp311-win_amd64.whl` | Tables and report parsing | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| pandas | 2.2.3 | `pandas-2.2.3-cp311-cp311-win_amd64.whl` | Tables and report parsing | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| pyarrow | 19.0.1 | `pyarrow-19.0.1-cp311-cp311-win_amd64.whl` | Streamlit dataframe serialisation | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | imageio-ffmpeg | 0.8.2 | `imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl` | Bundled ffmpeg → H.264 output | **VERIFIED (Linux) / UNTESTED (Windows)** |
 | lap | 0.5.14 | `lap-0.5.14-cp311-cp311-win_amd64.whl` | BoT-SORT association backend | **VERIFIED (Linux) / UNTESTED (Windows)** |
-| pytest | 9.2.0 | `pytest-9.2.0-py3-none-any.whl` (pure Python) | Ran 161 tests | **VERIFIED (Linux) / UNTESTED (Windows)** |
+| pytest | 9.2.0 | `pytest-9.2.0-py3-none-any.whl` (pure Python) | Ran 232 tests | **VERIFIED (Linux) / UNTESTED (Windows)** |
 
 Every pin either ships a cp311 `win_amd64` wheel or is pure Python. There is **no
 package that requires a C compiler on Windows** among the direct pins.
@@ -83,9 +85,33 @@ install *both* distributions on a clean machine. On Windows (where `libGL` is no
 concern, unlike headless Linux servers) that is pure waste, and two `cv2` module trees
 can shadow each other depending on install order.
 
-**Fix:** `requirements.txt` now pins `opencv-python==5.1.0.95` — one build, one `cv2`,
-no ambiguity. Pinned dependencies inside it declare only `numpy>=2` for Python ≥3.9,
-which the numpy 2.4.6 pin satisfies; the numpy-2 pin enables import verification.
+**Fix:** `requirements.txt` pins `opencv-python==4.11.0.86` — one build, one `cv2`, no
+ambiguity.
+
+### The NumPy 2 question — resolved by not upgrading NumPy
+
+An earlier revision pinned NumPy 2.4.6 and Pandas 3.1.2. That combination is what broke
+the audit laptop: Streamlit serialises dataframes through PyArrow, and the versions that
+pair with NumPy 2.x require the newer PyArrow, whose dataframe path fails against the
+pinned stack. The visible symptom was not an import error but a **failed dataframe
+render**, which is why it survived `pip check`.
+
+The corrected, self-consistent set is:
+
+| Package | Pin | Why this exact version |
+|---|---|---|
+| numpy | 1.26.4 | The 1.x line the trained checkpoints and OpenCV build were validated against |
+| pandas | 2.2.3 | Last line that does not require `numpy>=2.0.2` |
+| pyarrow | 19.0.1 | Within Streamlit's `>=12,<27` range and NumPy 1.x compatible |
+| opencv-python | 4.11.0.86 | Matches the original internship environment |
+
+Streamlit 1.68.0 itself declares `pyarrow>=12,<27` and `numpy>=1.25,<3`, so this set
+satisfies every constraint. **NumPy was deliberately not upgraded**, and no model
+architecture was changed.
+
+Verification is by execution, not import: System Diagnostics runs NumPy→PyTorch,
+PyTorch→NumPy and Pandas→PyArrow conversions live, and asserts the NumPy major version is
+1. A silent resolver upgrade to NumPy 2 shows up there immediately.
 
 Verified consequence on Linux: `ultralytics` imports and runs, and the bundled
 `imageio-ffmpeg` still provides H.264 output.
@@ -128,7 +154,7 @@ setup.bat
 run.bat
 ```
 
-Expected: `READY` · `161 passed` · `ALL CHECKS PASSED` · app opens at
+Expected: `READY` · `232 passed` · `ALL CHECKS PASSED` · app opens at
 `http://127.0.0.1:8501`.
 
 ---

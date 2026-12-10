@@ -118,7 +118,10 @@ def describe_environment() -> dict:
         "cuda_available": info.cuda_available,
         "cuda_device_count": info.cuda_device_count,
         "device_selected": str(info.device),
-        "device_name": info.name,
+        # Sanitised: a CPU name string ("Intel64 Family 6 Model 142…") is
+        # machine-identifying, so only the logical label is published here.
+        "device_name": info.name if str(info.device).startswith("cuda")
+        else f"{os.cpu_count() or 0} logical core(s)",
         "torch_threads": torch.get_num_threads(),
         "cpu_count": os.cpu_count(),
     }

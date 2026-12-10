@@ -161,7 +161,8 @@ def render(device) -> None:
                     f'download it and play locally.</div>',
                     unsafe_allow_html=True,
                 )
-            st.video(case.video)
+            ui.video_player(case.video, key=f"ia_video_{case.key}",
+                            caption=f"{case.key} · {ui.media_note(case.video)}")
             st.markdown(
                 f'<div class="cva-tiny">{ui.esc(Path(case.video).name)} · {size_mb:.1f} MB · '
                 f'annotated output of the original pipeline</div>',

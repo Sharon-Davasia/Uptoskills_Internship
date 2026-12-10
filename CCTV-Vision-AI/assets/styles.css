@@ -176,7 +176,15 @@ h2 { font-size: 1.2rem !important;  margin-top: 1.5rem !important; }
 h3 { font-size: 1.02rem !important; margin-top: 1.15rem !important; }
 h4 { font-size: 0.94rem !important; }
 
-p, li, .stMarkdown p, .stMarkdown li {
+/* Global prose colour must NOT cascade into widget internals.
+   Streamlit renders button captions as <p> inside <button>, so a bare `p`
+   selector made primary-button text dark-on-blue. Styling is scoped to prose
+   containers only, and widget text is set explicitly further down. */
+.stMarkdown p,
+.stMarkdown li,
+[data-testid="stMarkdownContainer"] > p,
+[data-testid="stMarkdownContainer"] > ul > li,
+[data-testid="stCaptionContainer"] p {
     color: var(--text-soft);
     line-height: 1.62;
 }
@@ -548,19 +556,52 @@ hr {
     word-break: break-word;
 }
 
-/* ---------- buttons ---------- */
+/* ---------- buttons ----------
+   Streamlit puts the label in a <p> (sometimes nested deeper) inside the
+   button, and also renders a hidden duplicate for its loading state. Both the
+   button element AND every nested text node are pinned here, with `!important`
+   on the colour so no prose rule can win. Verified pairings:
+     primary   #FFFFFF on #2563B5 → 5.95:1  (AA)
+     secondary #17263B on #FFFFFF → 15.25:1 (AAA)
+     disabled  #64748B on #EEF3F8 → 4.42:1
+*/
 
 .stButton > button,
-.stFormSubmitButton > button {
+.stFormSubmitButton > button,
+[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-primary"] {
     background: var(--card);
     border: 1px solid var(--border);
     color: var(--text);
     border-radius: var(--radius-sm);
     font-size: 0.82rem;
     font-weight: 550;
-    padding: 0.44rem 0.95rem;
+    line-height: 1.3;
+    padding: 0.46rem 1rem;
+    min-height: 2.35rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
     box-shadow: var(--shadow-1);
+}
+
+/* every nested text node inherits the button's own colour */
+.stButton > button p,
+.stButton > button span,
+.stButton > button div,
+.stFormSubmitButton > button p,
+.stFormSubmitButton > button span,
+.stFormSubmitButton > button div,
+[data-testid="stBaseButton-secondary"] p,
+[data-testid="stBaseButton-primary"] p {
+    font-family: var(--font) !important;
+    font-size: 0.82rem !important;
+    font-weight: 550 !important;
+    line-height: 1.3 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: inherit !important;
 }
 
 .stButton > button:hover,
@@ -580,38 +621,88 @@ hr {
     color: var(--accent);
 }
 
-/* primary = the one action worth clicking, and only one per area */
+/* primary = the one action worth clicking, and only one per area.
+   Streamlit marks it with kind="primary" on the element and
+   data-testid="stBaseButton-primary" on the baseweb wrapper; both are covered. */
 .stButton > button[kind="primary"],
-.stFormSubmitButton > button[kind="primary"] {
+.stFormSubmitButton > button[kind="primary"],
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"] {
     background: var(--accent);
     border-color: var(--accent);
-    color: #FFFFFF;
+    color: #FFFFFF !important;
     font-weight: 600;
     box-shadow: var(--shadow-1);
 }
 
+/* the label <p> inside a primary button must be white, not prose-grey */
+.stButton > button[kind="primary"] p,
+.stButton > button[kind="primary"] span,
+.stButton > button[kind="primary"] div,
+.stFormSubmitButton > button[kind="primary"] p,
+.stFormSubmitButton > button[kind="primary"] span,
+[data-testid="stBaseButton-primary"] p,
+[data-testid="stBaseButton-primary"] span,
+[data-testid="stBaseButton-primary"] div {
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+}
+
 .stButton > button[kind="primary"]:hover,
-.stFormSubmitButton > button[kind="primary"]:hover {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
-    color: #FFFFFF;
+.stFormSubmitButton > button[kind="primary"]:hover,
+[data-testid="stBaseButton-primary"]:hover {
+    background: var(--accent-hover) !important;
+    border-color: var(--accent-hover) !important;
+    color: #FFFFFF !important;
+}
+
+.stButton > button[kind="primary"]:hover p,
+[data-testid="stBaseButton-primary"]:hover p {
+    color: #FFFFFF !important;
+}
+
+/* active / pressed: darker than hover so the state is unmistakable */
+.stButton > button[kind="primary"]:active,
+[data-testid="stBaseButton-primary"]:active {
+    background: #163E73 !important;
+    border-color: #163E73 !important;
+    color: #FFFFFF !important;
 }
 
 .stButton > button[kind="primary"]:focus,
-.stButton > button[kind="primary"]:focus-visible {
+.stButton > button[kind="primary"]:focus-visible,
+[data-testid="stBaseButton-primary"]:focus,
+[data-testid="stBaseButton-primary"]:focus-visible {
     outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
-    color: #FFFFFF;
+    color: #FFFFFF !important;
 }
 
+.stButton > button[kind="secondary"]:active,
+[data-testid="stBaseButton-secondary"]:active {
+    background: var(--surface-deep) !important;
+    color: var(--text) !important;
+}
+
+/* disabled: clearly inert, still legible (>= 4.4:1) */
 .stButton > button:disabled,
-.stButton > button:disabled:hover {
-    background: var(--surface);
-    border-color: var(--border);
-    color: var(--text-mute);
-    opacity: 0.75;
+.stButton > button:disabled:hover,
+.stFormSubmitButton > button:disabled,
+[data-testid="stBaseButton-secondary"]:disabled,
+[data-testid="stBaseButton-primary"]:disabled {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text-mute) !important;
+    opacity: 1;
     cursor: not-allowed;
     box-shadow: none;
+}
+
+.stButton > button:disabled p,
+.stFormSubmitButton > button:disabled p,
+[data-testid="stBaseButton-secondary"]:disabled p,
+[data-testid="stBaseButton-primary"]:disabled p {
+    color: var(--text-mute) !important;
 }
 
 /* ---------- uploader ---------- */

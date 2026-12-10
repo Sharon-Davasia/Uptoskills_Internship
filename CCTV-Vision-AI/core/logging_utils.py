@@ -50,3 +50,23 @@ def tail_log(lines: int = 200) -> str:
 
 def stamp() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def log_exception(module: str, exc: BaseException) -> None:
+    """Write the full traceback to the local log file only.
+
+    The operator gets the unredacted detail on disk; the interface shows a
+    sanitised message instead (see ``core.privacy``).
+    """
+    import traceback
+
+    try:
+        get_logger().error(
+            "%s | %s: %s\n%s",
+            module,
+            type(exc).__name__,
+            exc,
+            "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+        )
+    except Exception:
+        pass

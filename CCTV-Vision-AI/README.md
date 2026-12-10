@@ -205,7 +205,7 @@ Expected results:
 | `verify_environment.py` | `RESULT: READY` |
 | `inspect_checkpoints.py` | `Total : 2 / 2` |
 | `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
-| `pytest tests -q` | `161 passed` |
+| `pytest tests -q` | `232 passed` |
 
 ---
 
@@ -268,10 +268,20 @@ terminating the other program. To pin a different starting port, edit
 
 Harmless Streamlit notices. They do not affect inference or results.
 
-### Video will not play inline in the browser
+### A video shows a black box at 0:00
 
-The app encodes H.264 through the bundled ffmpeg. If it reports the mp4v fallback, the
-browser cannot play it inline — use the download button and play the file locally.
+This was a genuine defect and is fixed. It was **not** an encoding bug: every video that
+ships with the repository is MPEG-4 Part 2 (`mpeg4`), which Chromium and Edge cannot
+decode — so `st.video` painted a black frame while OpenCV read the file without complaint.
+
+The app now probes each source with the bundled ffmpeg and converts anything a browser
+cannot play to H.264 + yuv420p + faststart, caching the result under the ignored
+`outputs/_preview_cache/`. The first play of a repository clip takes a few seconds and
+shows a progress bar; every later play is instant. The original file is never modified and
+is always what the model analyses.
+
+If a clip still will not play, the player is replaced by an explanation and a
+**Download original video** button. Play that file in a local player; it is unmodified.
 
 ### Inference is slow
 
@@ -414,8 +424,26 @@ These are implemented behaviours visible in the interface, not documentation cla
 - **Missing data is shown as missing.** NaN metrics display "not available".
 - **No network at inference.** All weights are local; System Diagnostics proves it by
   loading both checkpoints with outbound sockets blocked.
-- **Repository originals are untouched.** All 161 tests pass; `git status` shows only
-  the new `CCTV-Vision-AI/` directory.
+- **Suspicion is not asserted as fact.** A positive video-level result reads
+  **SUSPECTED THEFT**, not "THEFT", and an uncalibrated score is labelled as a ranking
+  signal rather than a probability.
+- **Sampled means sampled.** The fast-mode timeline is titled *Sampled-frame scores* and
+  states how many frames were actually classified out of the total.
+- **Threshold and decision boundary are shown separately**, because the fused score must
+  clear the threshold *plus* the margin — drawing one line hid the margin.
+- **Raw scores and weighted contributions are drawn side by side**, so the 80/20 fusion is
+  visible arithmetic rather than an implied number.
+- **A zero result is not dressed up as a failure.** A run with no alerts explains that
+  detection still ran and reports how many persons it found. Fast classification states
+  that it produces no evidence clips.
+- **Partial exports announce themselves.** A case ZIP carries an `EXPORT_MANIFEST.txt`
+  listing every included and excluded file; anything left out is named.
+- **No personal information on screen.** Paths are repository-relative, and the Windows
+  username, interpreter path, FFmpeg binary path and processor brand string are removed
+  from every view and export. A scan of all nine pages for eight leak patterns finds zero
+  hits — and that scan is a test.
+- **Repository originals are untouched.** All 232 tests pass; `git status` shows only
+  changes inside `CCTV-Vision-AI/`.
 
 ---
 
@@ -432,7 +460,7 @@ Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
    (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
    misrepresent the original work.
 
-Additionally: this project has **never been executed on Windows**. All 161 tests and
+Additionally: this project has **never been executed on Windows**. All 232 tests and
 all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
 wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
 laptop before the examiners arrive.

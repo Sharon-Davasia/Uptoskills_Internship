@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 161 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 232 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
@@ -269,6 +269,73 @@ a specific display. Open the app once on the audit laptop and glance at each pag
 
 ---
 
+## L16 — Video playback is fixed and measured, but not watched in a browser
+
+**Impact: low–medium — the codec defect is genuinely fixed; the visual confirmation is
+yours to make.**
+
+The black-player symptom was reproduced at the file level and the cause is established,
+not guessed: every video shipped with the repository is **MPEG-4 Part 2 (`mpeg4`,
+yuv420p)**, which Chromium and Edge cannot decode. OpenCV reads it perfectly, which is
+why the defect survived earlier checks — *decoding success was never evidence of browser
+playability.*
+
+`core/video_preview.py` probes each source with ffmpeg, passes H.264 through untouched and
+converts everything else to H.264 + yuv420p + faststart, caching by content identity under
+the ignored `outputs/_preview_cache/`. On a real 57.6 MB repository clip: source unchanged
+at 57,565,119 B, preview 15.4 MB, conversion 7 s, cached reload **0.031 s**, `moov` atom
+verified ahead of `mdat` by reading the file header.
+
+What could not be done here is the last step — watching it play. No browser can be
+installed in the verification environment, so nobody has yet seen a frame rendered in
+Chromium. `TEST_REPORT.md` §8a is the short manual checklist for that.
+
+**Not claimed:** that playback has been visually confirmed. **Claimed:** that the files are
+now in a container and codec a browser can play, verified by re-probing the output.
+
+---
+
+## L17 — A converted preview is never the inference input
+
+**Impact: none on results — stated so an examiner does not have to take it on trust.**
+
+Preview conversion exists only for display. The model always receives the original file
+path; a converted preview is written to `outputs/_preview_cache/` and is only ever handed
+to `st.video`. Two tests enforce this: the source file's size and mtime are compared
+before and after `prepare()`, and an already-compatible H.264 clip is asserted to come back
+as the *same path* with no re-encode.
+
+---
+
+## L18 — Privacy sanitisation covers presentation, not the historical originals
+
+**Impact: none on data integrity.**
+
+Absolute paths are removed from what the application displays and exports:
+`core/privacy.py` reduces them to repository-relative form and redacts the interpreter, the
+FFmpeg binary, home directories, usernames and processor brand strings. A scan of all nine
+rendered pages for eight leak patterns returns zero hits, and that scan is a test.
+
+What was deliberately **not** done is rewriting the historical JSON/CSV files on disk. They
+are original internship artefacts; the brief required them preserved. Their metadata still
+contains the absolute paths recorded at the time, and it is sanitised at the point of
+display. Anyone opening those files directly, outside the application, will see the old
+paths.
+
+---
+
+## L19 — The case archive has a soft size ceiling
+
+**Impact: low, and now visible instead of silent.**
+
+A whole-case ZIP is capped at 400 MB so a download cannot exhaust the browser. Exceeding
+the ceiling no longer truncates the archive quietly: files that do not fit are listed with
+the reason `exceeds archive size limit` in the in-archive `EXPORT_MANIFEST.txt`, and the UI
+raises a **Partial export** warning naming each one. A case whose evidence exceeds 400 MB
+therefore needs its exports taken individually.
+
+---
+
 ## Summary for an examiner
 
 | Question | Honest answer |
@@ -283,5 +350,9 @@ a specific display. Open the app once on the audit laptop and glance at each pag
 | Does it survive being moved to a pendrive? | Yes — paths stored repository-relative; verified by renaming the tree twice |
 | Do the Quick Launch buttons work? | Yes — callbacks set page *and* sidebar before render; all 4 verified live |
 | Is the light theme accessible? | Text yes — all 13 pairings meet WCAG AA; verified structurally, not in a browser |
+| Do repository videos play in a browser now? | Yes — they are converted to H.264/yuv420p/faststart on demand; verified by re-probing the output, not by watching a player |
+| Is the converted preview feeding the model? | No — inference always reads the original file; enforced by test |
+| Is personal information exposed on screen? | No — zero hits across all nine pages for paths, username, interpreter, FFmpeg binary and CPU brand |
+| Can a case export silently lose files? | No — the ZIP carries a manifest and the UI flags partial exports |
 | Are Modules B and C shown as live? | No — badged Historical on Overview, as they are |
 | Is any historical number presented as live? | Never — LIVE and HISTORICAL are separated everywhere |

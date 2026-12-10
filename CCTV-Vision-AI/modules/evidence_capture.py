@@ -76,25 +76,72 @@ def _score_timeline_plot(frames: list[dict], threshold: float, margin: float) ->
 
 
 def _video_level_chart(result) -> go.Figure:
+    """Raw component scores beside the weighted amounts they contribute.
+
+    A single bar per signal hides the fusion arithmetic: the optical-flow score
+    might be high but only 20 % of it reaches the fused value. Two bars per
+    signal make the raw score and its weighted contribution distinguishable.
+    """
     d = result.to_dict()
-    fig = go.Figure(go.Bar(
-        x=[d["cnn_score"], d["flow_score"], d["trim_score"]],
-        y=["CNN trimmed", "Optical flow", "Fused (80/20)"],
-        orientation="h",
-        marker_color=[theme.SERIES[1], theme.ACCENT,
-                       theme.SUCCESS if not d["predicted_theft"] else theme.ERROR],
-        text=[f"{v:.3f}" for v in (d["cnn_score"], d["flow_score"], d["trim_score"])],
-        textposition="outside",
+    w_flow = float(config.EVIDENCE_FLOW_WEIGHT)
+    w_cnn = 1 - w_flow
+    cnn, flow, fused = d["cnn_score"], d["flow_score"], d["trim_score"]
+
+    labels = ["CNN trimmed", "Optical flow", "Fused score"]
+    raw = [cnn, flow, fused]
+    weighted = [w_cnn * cnn, w_flow * flow, fused]
+    raw_text = [f"raw {v:.3f}" for v in raw]
+    weighted_text = [f"{'× ' + format(w, '.2g') + ' = ' if i < 2 else ''}{v:.3f}"
+                     for i, (w, v) in enumerate(zip((w_cnn, w_flow, 1.0), weighted))]
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        x=raw, y=labels, orientation="h", name="raw component score",
+        marker_color=theme.SERIES[1], opacity=0.42,
+        text=raw_text, textposition="outside", cliponaxis=False,
+    ))
+    fig.add_trace(go.Bar(
+        x=weighted, y=labels, orientation="h", name="weighted contribution",
+        marker_color=theme.ACCENT,
+        text=weighted_text, textposition="outside", cliponaxis=False,
     ))
     fig.add_vline(x=d["threshold"], line=dict(color=theme.WARNING, dash="dash", width=1.4),
-                  annotation_text="thr", annotation_font=dict(size=9, color=theme.WARNING))
+                  annotation_text=f"trigger {d['threshold']:.2f}",
+                  annotation_font=dict(size=9, color=theme.WARNING))
     fig.update_layout(
-        template="plotly_white", height=190, margin=dict(l=8, r=24, t=8, b=8),
+        barmode="group", template="plotly_white", height=230,
+        # right margin leaves room for the outside labels near 1.0
+        margin=dict(l=8, r=56, t=8, b=8),
         paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
-        xaxis=dict(range=[0, 1], gridcolor=theme.GRID, title="score"),
-        font=dict(family="system-ui", color=theme.TEXT_SOFT, size=11), showlegend=False,
+        xaxis=dict(range=[0, 1.12], gridcolor=theme.GRID, title="score",
+                   tickformat=".1f", zeroline=False),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0,
+                    font=dict(size=9)),
+        font=dict(family="system-ui", color=theme.TEXT_SOFT, size=11),
+        showlegend=True,
     )
     return fig
+
+
+def _is_annotated_repository_clip(source) -> bool:
+    """True when the input is one of the pipeline's own annotated outputs.
+
+    Every video shipped with the repository is an annotated output. Classifying it
+    means the model sees boxes and captions burned into the frames, which is worth
+    flagging to an examiner rather than presenting as a clean measurement.
+    """
+    from pathlib import Path
+
+    try:
+        p = Path(str(source)).resolve()
+        root = Path(config.REPO_ROOT).resolve()
+        if root not in p.parents:
+            return False
+        name = p.name.lower()
+        return ("annotated" in name or "incident_clip" in name
+                or any(part.lower().startswith("task-") for part in p.parts))
+    except Exception:
+        return False
 
 
 def _downloads(result) -> None:
@@ -256,6 +303,14 @@ def render(device_info) -> None:
             help="Fast samples up to 24 frames across the video. Full streams every frame "
                  "and writes incident clips, key frames and reports.",
         )
+        if mode == "Fast classification":
+            ui.callout(
+                "Fast mode classifies a sample of frames to give an indication only. "
+                "<b>It does not stream the video and does not generate evidence clips, "
+                "key frames or reports.</b> Choose <i>Full evidence capture</i> for a run "
+                "that produces the evidence package.",
+                "info", title="Fast mode produces no evidence package",
+            )
     with cfg2:
         max_frames = st.number_input(
             "Frame limit (0 = full video)", min_value=0, max_value=200000, value=0, step=100,
@@ -278,7 +333,18 @@ def render(device_info) -> None:
                          disabled=(mode != "Fast classification"), key="ev_nframes")
 
     st.markdown('<div class="cva-spacer-sm"></div>', unsafe_allow_html=True)
-    st.video(str(source), format="video/mp4")
+    ui.video_player(
+        source, key="ev_input",
+        caption=f"Input preview · {Path(str(source)).name} · {ui.media_note(source)}",
+    )
+    if _is_annotated_repository_clip(source):
+        ui.callout(
+            "This clip is an <b>annotated output</b> of the original pipeline, not raw "
+            "footage. The model is classifying frames that already contain burned-in "
+            "boxes and labels, so results are a demonstration of the harness rather "
+            "than a clean measurement. Upload your own clip for an uncontaminated run.",
+            "warn", title="Annotated source footage",
+        )
 
     run_col, _ = st.columns([1, 3])
     with run_col:
@@ -344,26 +410,55 @@ def render(device_info) -> None:
 
 
 def _render_video_result(res, cal) -> None:
-    ui.section("Video-level result", "Aggregate decision from the sampled frames")
+    ui.section("Video-level result",
+               "Aggregate decision from the sampled frames — not a legal finding")
     d = res.to_dict()
     verdict_tone = "err" if res.predicted_theft else "ok"
+    calibrated = str(getattr(res, "calibration_mode", "")).lower().startswith("calibrat")
+    # NOTE: "SUSPECTED" is deliberate. The model raises suspicion from sampled
+    # frames; it does not establish that a theft occurred.
     ui.stat_row([
-        {"label": "Verdict", "value": "THEFT" if res.predicted_theft else "NORMAL",
-         "hint": "vote + margin satisfied" if res.predicted_theft else "below decision rule",
+        {"label": "Verdict",
+         "value": "SUSPECTED THEFT" if res.predicted_theft else "NO SUSPICION RAISED",
+         "hint": "decision rule satisfied" if res.predicted_theft else "below decision rule",
          "tone": verdict_tone},
         {"label": "Fused score", "value": f"{res.trim_score:.3f}",
-         "hint": f"threshold {res.threshold:.2f} + margin {res.margin:.2f}", "tone": "info"},
+         "hint": f"trigger threshold {res.threshold:.2f}", "tone": "info"},
         {"label": "CNN trimmed mean", "value": f"{res.cnn_score:.3f}",
          "hint": "10% trimmed, per-frame mean of 3 TTA", "tone": ""},
         {"label": "Optical flow", "value": f"{res.flow_score:.3f}",
          "hint": "0.20 fusion weight", "tone": ""},
         {"label": "Temporal vote", "value": "PASS" if res.vote_hit else "FAIL",
          "hint": f"{res.votes_required}/{res.vote_window} in any window", "tone": ""},
+        {"label": "Decision boundary",
+         "value": f"{res.threshold + res.margin:.3f}",
+         "hint": f"threshold {res.threshold:.2f} + margin {res.margin:.2f}", "tone": "warn"},
     ])
+
+    # Make the score's status explicit — an uncalibrated score is a ranking
+    # signal on an arbitrary scale, not a probability.
+    if calibrated:
+        ui.callout(
+            f"Fused score <b>{res.trim_score:.3f}</b> is a "
+            f"<b>calibrated probability</b> (mode: {res.calibration_mode}). It may be read "
+            f"as P(predicted class) under the fitted calibration map.",
+            "info", title="Score interpretation",
+        )
+    else:
+        ui.callout(
+            f"Fused score <b>{res.trim_score:.3f}</b> is an <b>uncalibrated model score</b>, "
+            f"not a probability. It ranks clips by suspicion; it does not mean "
+            f"&ldquo;{res.trim_score * 100:.0f}% chance of theft&rdquo;. The trigger "
+            f"threshold of {res.threshold:.2f} was chosen on this raw scale "
+            f"(mode: {res.calibration_mode}).",
+            "warn", title="Uncalibrated score — not a probability",
+        )
 
     c1, c2 = st.columns([1.35, 1], gap="medium")
     with c1:
-        ui.card_open("Frame score timeline", note="Scores for each sampled frame across the video")
+        ui.card_open("Sampled-frame scores",
+                     note=f"{res.n_frames_sampled} frames sampled across the clip — "
+                          f"not every frame was classified")
         fig = go.Figure()
         fig.add_trace(go.Scatter(
             x=[f["timestamp_sec"] for f in d["frame_scores"]],
@@ -373,14 +468,29 @@ def _render_video_result(res, cal) -> None:
             hovertemplate="t=%{x:.2f}s<br>P(theft)=%{y:.3f}<extra></extra>",
             name="frame score",
         ))
-        fig.add_hline(y=res.threshold, line=dict(color=theme.WARNING, dash="dash", width=1.4),
-                      annotation_text=f"thr {res.threshold:.2f}",
-                      annotation_font=dict(size=9, color=theme.WARNING))
+        # Trigger threshold and the full decision boundary are drawn separately so
+        # the margin is visible rather than implied.
+        fig.add_hline(
+            y=res.threshold, line=dict(color=theme.WARNING, dash="dash", width=1.4),
+            annotation_text=f"trigger {res.threshold:.2f}",
+            annotation_position="bottom left",
+            annotation_font=dict(size=9, color=theme.WARNING),
+        )
+        fig.add_hline(
+            y=res.threshold + res.margin,
+            line=dict(color=theme.ERROR, dash="dot", width=1.2),
+            annotation_text=f"decision {res.threshold + res.margin:.2f}",
+            annotation_position="top left",
+            annotation_font=dict(size=9, color=theme.ERROR),
+        )
         fig.update_layout(
             template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
             paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
             xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
-            yaxis=dict(title="P(theft)", range=[0, 1], gridcolor=theme.GRID),
+            # Headroom above 1.0 and a right margin keep values near 1.0 and their
+            # annotations inside the plotting area instead of clipping.
+            yaxis=dict(title="model score", range=[0, 1.08], gridcolor=theme.GRID,
+                       tickformat=".2f"),
             font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT), showlegend=False,
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
@@ -483,7 +593,8 @@ def _render_evidence_result(res, cal) -> None:
                 with vc:
                     clip_path = config.resolve_portable(inc.clip)
                     if clip_path and clip_path.exists():
-                        st.video(str(clip_path))
+                        ui.video_player(clip_path, key=f"ev_clip_{inc.incident_number}",
+                                        caption=f"Evidence clip · {ui.media_note(clip_path)}")
                     else:
                         ui.callout("Clip file missing.", "err")
                 with kc:

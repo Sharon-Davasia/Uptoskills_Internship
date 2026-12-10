@@ -117,7 +117,8 @@ def render(device) -> None:
     with vcol:
         if Path(config.TASK3_VIDEO).exists():
             mb = Path(config.TASK3_VIDEO).stat().st_size / 1e6
-            st.video(str(config.TASK3_VIDEO))
+            ui.video_player(config.TASK3_VIDEO, key="occl_video",
+                            caption=f"Reference footage · {ui.media_note(config.TASK3_VIDEO)}")
             st.markdown(
                 f'<div class="cva-tiny">{ui.esc(Path(config.TASK3_VIDEO).name)} · {mb:.0f} MB · '
                 f'annotated output of the original Task 3 pipeline (overlays are baked in)</div>',

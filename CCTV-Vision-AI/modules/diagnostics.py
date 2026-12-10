@@ -7,7 +7,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from core import config, ui
+from core import config, privacy, ui
 from core.device_manager import describe_environment, get_device_info
 from core.historical import parse_occlusion_log
 from core.logging_utils import tail_log
@@ -20,11 +20,22 @@ from inference.evidence_capture.calibration import (
 
 
 def _import_version(module: str, attr: str = "__version__") -> str:
+    """Version string, or a sanitised explanation of why it could not import."""
+    version, ok = _try_import(module, attr)
+    return version if ok else version
+
+
+def _try_import(module: str, attr: str = "__version__") -> tuple[str, bool]:
+    """Actually import ``module``. Returns (description, success).
+
+    Distinct from a version lookup so callers can assert on the boolean rather
+    than trusting a string that is always non-empty.
+    """
     try:
         mod = __import__(module)
-        return str(getattr(mod, attr, "installed"))
-    except Exception as exc:
-        return f"not importable ({type(exc).__name__})"
+    except Exception as exc:  # noqa: BLE001 - the failure is the result
+        return f"not importable ({type(exc).__name__}: {privacy.sanitize_text(exc)})", False
+    return str(getattr(mod, attr, "installed")), True
 
 
 def _writable(path: Path) -> tuple[bool, str]:
@@ -57,16 +68,90 @@ def run_diagnostics_suite() -> list[dict]:
     add("Python version", sys.version_info[:2] >= (3, 11),
         f"{sys.version.split()[0]} (requires 3.11 — numpy/pandas/pillow/"
         f"scikit-learn/streamlit publish no 3.10 wheels)", "environment")
-    add("PyTorch import", True, env["torch"], "environment")
-    add("Torchvision import", "torchvision" in sys.modules or True,
-        _import_version("torchvision"), "environment")
-    add("Ultralytics import", True, _import_version("ultralytics"), "environment")
-    add("OpenCV import", True, _import_version("cv2"), "environment")
+    # Every import below is attempted for real. A check that cannot fail is not
+    # a check: `"x" in sys.modules or True` is always True and was removed.
+    def import_check(module: str, label: str) -> None:
+        version, ok = _try_import(module)
+        add(f"{label} import", ok,
+            version if ok else version, "environment")
+
+    add("PyTorch import", bool(env.get("torch")), env["torch"], "environment")
+    import_check("torchvision", "Torchvision")
+    import_check("ultralytics", "Ultralytics")
+    import_check("cv2", "OpenCV")
+    # sklearn is imported as `sklearn`; "scikit-learn" is the *distribution*
+    # name and can never be imported, which made this check silently wrong.
+    import_check("sklearn", "scikit-learn")
+    import_check("pandas", "Pandas")
+    import_check("pyarrow", "PyArrow")
+    import_check("numpy", "NumPy")
+    import_check("plotly", "Plotly")
+    import_check("streamlit", "Streamlit")
+    import_check("imageio_ffmpeg", "imageio-ffmpeg")
     add("CUDA available", env["cuda_available"],
         f"{env['cuda_device_count']} device(s), torch CUDA build {env['torch_cuda_build']}"
         + ("" if env["cuda_available"] else " — CPU inference is the supported fallback"),
         "environment", informational=True)
-    add("Selected device", True, f"{env['device_selected']} · {env['device_name']}", "environment")
+    # Not a tautology: this fails if no device resolved at all, which is a real
+    # deployment fault (torch present but neither CUDA nor CPU path usable).
+    add("Selected device", env["device_selected"] in {"cpu", "cuda"},
+        f"{env['device_selected']} · {env['device_name']}", "environment")
+
+    # ---- real interoperability (a successful import proves nothing) ----
+    # These execute the three conversions that break first when NumPy, PyTorch,
+    # Pandas or PyArrow drift out of step — exactly the failure the audit laptop
+    # hit with Streamlit dataframes.
+    try:
+        arr = np.arange(12, dtype=np.float32).reshape(3, 4)
+        tensor = torch.from_numpy(arr)
+        back = tensor.numpy()
+        ok = (tuple(tensor.shape) == (3, 4) and np.allclose(back, arr)
+              and tensor.dtype == torch.float32)
+        add("NumPy array → PyTorch tensor", ok,
+            f"{tuple(tensor.shape)} {tensor.dtype}, round-trip identical", "interop")
+    except Exception as exc:
+        add("NumPy array → PyTorch tensor", False,
+            privacy.safe_exception(exc), "interop")
+
+    try:
+        tensor = torch.linspace(0.0, 1.0, 10)
+        arr = tensor.numpy()
+        add("PyTorch tensor → NumPy array", bool(arr.shape == (10,) and arr.dtype == np.float32),
+            f"shape {arr.shape}, dtype {arr.dtype}", "interop")
+    except Exception as exc:
+        add("PyTorch tensor → NumPy array", False, privacy.safe_exception(exc), "interop")
+
+    try:
+        import pandas as pd
+        import pyarrow as pa
+
+        df = pd.DataFrame({
+            "label": ["a", "b", "c"],
+            "score": [0.11, 0.55, 0.93],
+            "count": [1, 2, 3],
+        })
+        table = pa.Table.from_pandas(df)
+        round_trip = table.to_pandas()
+        ok = (table.num_rows == 3 and table.num_columns == 3
+              and list(round_trip["label"]) == ["a", "b", "c"]
+              and abs(float(round_trip["score"].iloc[2]) - 0.93) < 1e-9)
+        add("Pandas DataFrame → PyArrow table", ok,
+            f"{table.num_rows}×{table.num_columns} table, values preserved "
+            f"(pandas {pd.__version__}, pyarrow {pa.__version__})", "interop")
+    except Exception as exc:
+        add("Pandas DataFrame → PyArrow table", False,
+            privacy.safe_exception(exc), "interop")
+
+    # NumPy 2.x is what breaks the pinned PyArrow/Pandas pairing; assert the
+    # major version explicitly so a silent resolver upgrade is caught here.
+    try:
+        major = int(str(np.__version__).split(".")[0])
+        add("NumPy major version matches pinned stack", major == 1,
+            f"NumPy {np.__version__} (this build is validated on the 1.26 line)",
+            "interop")
+    except Exception as exc:
+        add("NumPy major version matches pinned stack", False,
+            privacy.safe_exception(exc), "interop")
 
     # ---- storage ----
     for label, path in (("Outputs dir", config.OUTPUT_ROOT), ("Evidence dir", config.EVIDENCE_OUTPUT_DIR),
@@ -76,10 +161,53 @@ def run_diagnostics_suite() -> list[dict]:
 
     # ---- encoding ----
     ff = find_ffmpeg()
-    add("ffmpeg available", ff is not None, ff or "not found — mp4v fallback will be used", "encoding")
+    add("ffmpeg available", ff is not None,
+        privacy.encoder_label(ff) if ff else "not found — mp4v fallback will be used",
+        "encoding")
     add("H.264 encoding", h264_available(),
         "libx264 available, browser-playable output" if h264_available()
         else "unavailable — generated videos may not play inline", "encoding")
+
+    # ---- browser preview pipeline ----
+    try:
+        from core import video_preview
+
+        cache = video_preview.cache_dir()
+        cache.mkdir(parents=True, exist_ok=True)
+        probe = cache / ".diag_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        n_cached = len(list(cache.glob("*.mp4")))
+        add("Preview cache directory", cache.is_dir(),
+            f"outputs/_preview_cache writable · {n_cached} cached preview(s)", "encoding")
+    except Exception as exc:
+        add("Preview cache directory", False, privacy.safe_exception(exc), "encoding")
+
+    try:
+        from core import video_preview as _vp
+
+        # Probe a real generated H.264 file: this exercises the actual
+        # codec-detection path rather than asserting that a library imports.
+        sample = Path(config.APP_ROOT) / "demo_backup" / "module_d" / \
+            "zone_violation_occlusion_output" / "annotated.mp4"
+        if sample.exists():
+            info = _vp.probe_media(sample)
+            add("Browser-compatible detection (H.264)", info.browser_compatible,
+                f"{info.codec_label} · {info.width}×{info.height}", "encoding")
+            repo_clip = (Path(config.REPO_ROOT) / "TASK-2 T_ID26_Victim_Attacker_"
+                         "Interaction_Duration_Analysis" / "SN_64" / "SN_64_annotated.mp4")
+            if repo_clip.exists():
+                rinfo = _vp.probe_media(repo_clip)
+                # A negative result here is correct: these are MPEG-4 Part 2.
+                add("Correctly flags non-browser codec", not rinfo.browser_compatible,
+                    f"{rinfo.codec_label} would be converted before playback",
+                    "encoding")
+        else:
+            add("Browser-compatible detection (H.264)", False,
+                "sample clip not found", "encoding", informational=True)
+    except Exception as exc:
+        add("Browser-compatible detection (H.264)", False,
+            privacy.safe_exception(exc), "encoding")
 
     # ---- checkpoints ----
     from inference.evidence_capture.loader import verify_evidence_checkpoint
@@ -212,7 +340,10 @@ def run_diagnostics_suite() -> list[dict]:
         f"{reg.get('verified_checkpoint_count', 0)}/{reg.get('total_candidate_checkpoints', 2)} verified",
         "registry")
 
-    add("Diagnostics wall time", True, f"{time.perf_counter() - t0:.2f}s", "environment")
+    # A measurement, not a pass/fail claim — flagged informational so it can never
+    # read as a hard-wired success.
+    add("Diagnostics wall time", True, f"{time.perf_counter() - t0:.2f}s",
+        "environment", informational=True)
     return results
 
 
@@ -227,7 +358,7 @@ def render(device) -> None:
 
     ui.stat_row([
         {"label": "Inference device", "value": info.kind.upper(),
-         "hint": info.name[:36], "tone": "info"},
+         "hint": privacy.sanitize_text(info.name)[:36], "tone": "info"},
         {"label": "CUDA", "value": "available" if env["cuda_available"] else "not available",
          "hint": f"{env['cuda_device_count']} device(s)", "tone": "ok" if env["cuda_available"] else "warn"},
         {"label": "PyTorch", "value": env["torch"].split("+")[0],
@@ -242,19 +373,25 @@ def render(device) -> None:
     # ---------------- environment ----------------
     with tabs[0]:
         ui.section("Runtime")
+        # Privacy: interpreter and encoder *paths* are omitted; only versions and
+        # logical labels are shown. Full paths remain in the local log file.
         ui.kv_table([
             ("Python", sys.version.split()[0]),
-            ("Executable", sys.executable),
+            ("Interpreter", privacy.executable_label()),
+            ("Platform", "Windows" if sys.platform.startswith("win") else
+                         "Linux" if sys.platform.startswith("linux") else "macOS"),
             ("PyTorch", env["torch"]),
             ("Torchvision", _import_version("torchvision")),
             ("Ultralytics", _import_version("ultralytics")),
             ("OpenCV", _import_version("cv2")),
             ("NumPy", _import_version("numpy")),
             ("Pandas", _import_version("pandas")),
-            ("scikit-learn", _import_version("scikit-learn")),
+            ("PyArrow", _import_version("pyarrow")),
+            ("scikit-learn", _import_version("sklearn")),
             ("Streamlit", _import_version("streamlit")),
-            ("ffmpeg", find_ffmpeg() or "not found"),
-            ("CPU cores", env["cpu_count"]),
+            ("Plotly", _import_version("plotly")),
+            ("Video encoder", privacy.encoder_label(find_ffmpeg())),
+            ("CPU", privacy.processor_label()),
             ("Torch threads", env["torch_threads"]),
         ])
 
@@ -267,13 +404,14 @@ def render(device) -> None:
             ("Override env var", config.DEVICE_ENV_OVERRIDE or "not set"),
         ])
 
-        ui.section("Paths")
+        ui.section("Paths", "Shown repository-relative; absolute paths are never displayed")
         ui.kv_table([
-            ("Application root", str(config.APP_ROOT)),
-            ("Repository root", str(config.REPO_ROOT)),
+            ("Application folder", "CCTV-Vision-AI/"),
+            ("Repository folder", "./ (project root)"),
             ("Outputs", config.rel(config.OUTPUT_ROOT)),
             ("Evidence output", config.rel(config.EVIDENCE_OUTPUT_DIR)),
             ("Zone output", config.rel(config.ZONE_OUTPUT_DIR)),
+            ("Preview cache", "CCTV-Vision-AI/outputs/_preview_cache"),
             ("Logs", config.rel(config.LOG_DIR)),
         ])
 
@@ -388,7 +526,11 @@ def render(device) -> None:
         ui.section("Application log", config.rel(Path(config.LOG_DIR) / "app.log"))
         content = tail_log(300)
         if content:
-            st.code(content, language="text")
+            # Log lines can contain absolute paths and tracebacks; sanitise what
+            # is displayed. The unmodified log stays on disk for troubleshooting.
+            st.code(privacy.sanitize_text(content), language="text")
+            st.caption("Displayed with local paths reduced. The full log is kept "
+                       "on disk for troubleshooting and is not part of the export.")
         else:
             st.info("No log entries yet.")
         st.markdown(

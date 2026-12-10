@@ -23,11 +23,12 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_app_interaction.py` | 13 | 13 | 0 | 0 |
 | `test_portability.py` | 31 | 31 | 0 | 0 |
 | `test_ui_navigation.py` | 31 | 31 | 0 | 0 |
-| **Total** | **161** | **161** | **0** | **0** |
+| `test_runtime_acceptance.py` | 71 | 71 | 0 | 0 |
+| **Total** | **232** | **232** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-161 passed in 51.44s
+232 passed in 79.74s
 ```
 
 The 31 tests in `test_portability.py` were added in the final pass and cover what had
@@ -246,6 +247,114 @@ evidence a download was attempted, and the socket-blocked checkpoint load.
 
 ---
 
+## 7a. Windows runtime, playback, privacy and UI acceptance pass
+
+The final correction pass added `tests/test_runtime_acceptance.py` — **71 tests** that
+cover the ten sections of the acceptance brief. Every one observes a real outcome
+rather than asserting that something was configured.
+
+### Dependency interoperability (executed, not imported)
+
+| Check | What is actually done | Result |
+|---|---|---|
+| NumPy → PyTorch | `torch.from_numpy` on a `(2,3,4)` float32 array; shape, dtype and shared-memory aliasing asserted | pass |
+| PyTorch → NumPy | `torch.linspace(0,1,16).numpy()` compared element-wise | pass |
+| Pandas → PyArrow | `pa.Table.from_pandas` then `to_pandas`, values compared | pass |
+| NumPy line | asserts the **1.x** major version, because NumPy 2.x is what breaks the PyArrow 19 / Pandas 2.2 pairing | pass |
+
+The same four conversions run inside **System Diagnostics** on demand, so the check is
+visible in the product and not only in the test suite.
+
+### Playback root cause, measured
+
+`ffprobe` was run against every clip the application can play.
+
+| Clip | Codec | Browser-native |
+|---|---|---|
+| `incident_01.mp4` (generated) | h264 | **yes** |
+| `annotated.mp4` (generated) | h264 | **yes** |
+| `Robbery020_incident_clip.mp4` (repository) | mpeg4 / yuv420p | **no** |
+| `SN_68_incident_clip.mp4` (repository) | mpeg4 / yuv420p | **no** |
+| `Stealing101_incident_clip.mp4` (repository) | mpeg4 / yuv420p | **no** |
+| `Burglary066_annotated.mp4` (repository) | mpeg4 / yuv420p | **no** |
+| `NS_26_annotated.mp4` (repository) | mpeg4 / yuv420p | **no** |
+
+Encoding was therefore *not* the defect: the repository deliberately ships MPEG-4 Part 2,
+which Chromium and Edge cannot decode, so `st.video` painted a black box at 0:00 while
+OpenCV decoded the file happily. `core/video_preview.py` probes each source and converts
+only what needs it.
+
+Verified on a real 57.6 MB repository clip: source `mpeg4/yuv420p` 834×388 57.2 s
+(57,565,119 B, unchanged) → preview `h264/yuv420p` 834×388 57.2 s (15.4 MB), **moov atom
+before mdat** (faststart confirmed by reading the file header), conversion 7 s, second
+`prepare()` served from cache in **0.031 s**. An already-H.264 generated clip is passed
+through with no re-encode and the exact same path is returned.
+
+### Live inference re-verified through the new players
+
+| Workflow | Result |
+|---|---|
+| Zone Violation Detection, `Burglary066_annotated` (683 s) | no `Page error` / `Run error`; **3 video players**; exports `Raw alerts CSV`, `Grouped incidents CSV`, `Full run JSON`, `annotated.mp4 (1.3 MB)` |
+| Evidence Capture, fast mode, `SN_68_incident_clip` | no error callouts; 1 player, 2 charts; verdict reads **SUSPECTED THEFT**; uncalibrated-score warning shown |
+| Evidence Capture, full capture, `SN_68_incident_clip` | no error callouts; honest zero-incident path; 5 report downloads |
+
+Chart specs were read back out of the rendered Plotly payloads:
+
+* timeline annotations: `trigger 0.50` **and** `decision 0.58` (threshold and decision
+  boundary drawn separately), y-range `[0, 1.08]` so values at 1.0 are not clipped;
+* composition chart traces: `raw component score` + `weighted contribution`, x-range
+  `[0, 1.12]`. The weighted CNN bar is `0.8 × 0.979 = 0.783`, the flow bar
+  `0.2 × 0.144 = 0.029`, fused `0.812` — the documented arithmetic, unchanged.
+
+### Privacy
+
+`core/privacy.py` reduces absolute paths to repository-relative form, redacts the
+interpreter, the FFmpeg binary, home directories and usernames, and collapses processor
+brand strings to a logical core count. It is applied to the diagnostics tables, the
+application log view, the page-error path, device names and the Evidence Explorer's raw
+JSON.
+
+A scan of **all nine pages** for `/home/user`, `/tmp/venv`, `Uptoskills_Internship/`,
+`C:\Users`, `Python311`, `imageio_ffmpeg/binaries`, and the Intel/AMD/Ryzen brand strings
+returns **zero hits**. That scan is itself a parametrised test.
+
+`modules/diagnostics.py` previously ran `_import_version("scikit-learn")`, which can never
+succeed because the importable module is `sklearn`; it now imports `sklearn` and reports
+the real outcome for every one of twelve libraries. Tautologies were removed:
+`add(..., True, ...)` remains only for two measurement rows, both flagged
+`informational=True`.
+
+Live self-test after the fixes: **48 checks, 46 pass, 2 informational environment facts,
+0 defects**.
+
+### Evidence Explorer export
+
+`_zip_case` previously filtered a fixed suffix allow-list that **excluded `.mp4`**, and
+`break`-ed out of the loop past 120 MB without saying so. It now:
+
+* includes video, images, CSV, JSON and documentation;
+* never walks outside the selected case folder (a sibling case is proven absent by test);
+* writes an `EXPORT_MANIFEST.txt` **inside** the archive listing every included file and
+  every exclusion with its reason;
+* returns a report, and the UI renders a **Partial export** warning naming each excluded
+  file, so a partial archive can never look complete.
+
+Verified on a synthetic case: `clip.mp4`, `frame_001.jpg`, `scores.csv`, `run.json` and
+`notes.txt` included; `.DS_Store`, a zero-byte log and an unsupported `.bin` listed as
+exclusions in the manifest.
+
+### UI
+
+The button defect was the global prose rule `p, li, .stMarkdown p …` setting
+`color: var(--text-soft)`. Streamlit renders a button caption as a `<p>` *inside* the
+`<button>`, so primary buttons got grey text on blue. The prose rule is now scoped to
+markdown containers, and the button block pins the colour on the element **and** on every
+nested text node, with explicit `:hover`, `:active`, `:focus-visible` and `:disabled`
+states. Contrast is asserted numerically: white on `#2563B5` is **5.95:1**.
+
+`human_size()` no longer renders a valid small file as `0 KB`: sizes below 1 KB are shown
+in bytes (`300 B`), and a non-zero value that would round to zero shows `<0.1 KB`.
+
 ## 8. Tests NOT executed on this host
 
 These are honest gaps. They could not be run in this environment and are **not**
@@ -257,9 +366,70 @@ claimed as passing.
 | **CUDA inference** | No GPU on the host | CUDA is selected automatically; force CPU with `set CCTV_VISION_DEVICE=cpu` to compare |
 | **Relocated project opened on a second machine** | Verified by renaming a copy twice within this host, not by opening it on another PC | Copy the repository to a USB drive, plug it into another machine and open `RELOCATION_AND_OFFLINE.md` §2 for what to check |
 | **Interface physically disconnected** | Outbound sockets were blocked instead, which is the stricter test — the attempt is recorded rather than merely failing | Disable Wi-Fi after `setup.bat` and open System Diagnostics; the network-blocked check should still pass |
-| **Browser video playback** | Verified only that outputs are H.264/yuv420p/faststart MP4 | Open the generated clip in Chrome/Edge; `browser_compatible` is reported per run |
+| **Browser video playback** | No browser could be installed on the verification host (Playwright/Chromium download blocked; no system Chrome or Firefox). Playback is therefore verified at the **codec/container level**: the converted files were re-probed as h264/yuv420p and the moov atom was read from the file header. That is not the same as watching a player in Chromium. | See the Windows browser checklist in §8a |
 | **Multi-GPU / large-video soak** | Host has 2 vCPU and 3.8 GB RAM | Use a longer clip with `--frames 600` in the smoke test |
 | **Interaction of two modules on one video simultaneously** | Not a supported workflow (each module runs independently) | n/a |
+
+---
+
+## 8a. Windows browser acceptance checklist
+
+No browser was available on the verification host, so the following must be confirmed by
+hand before an external audit. Every item is a visual outcome, not a log line.
+
+**Setup**
+
+1. Run `setup.bat`, then `run.bat`. The app opens at `http://localhost:8501`.
+2. Open it in **both** Chrome/Edge and, if available, Firefox.
+
+**Playback — the defect this pass fixes**
+
+3. *Immediate Evidence Capture* → choose `A · archived evidence clip — SN_68_incident_clip`
+   → the preview must show a **visible first frame**, not a black box at 0:00. Press play:
+   it must advance, and the caption must say `Preview shown as H.264, converted from
+   mpeg4 / yuv420p`.
+4. Play the *whole* clip through. It must not stall halfway (the faststart check).
+5. Reload the page and select the same clip again. The second load must be **immediate**
+   with no progress bar — that is the cache working.
+6. *Zone Violation Detection* → select `Burglary066 interaction analysis` → press
+   **Run Detection**. When it finishes, **three** players must render: input preview,
+   source clip, annotated output. All three must show a first frame.
+7. *Interaction Duration Analysis* → each historical case's video must show a first frame.
+8. *Evidence Explorer* → select a newly generated record → the evidence clip must play.
+9. *Occlusion Recovery* → the reference footage must show a first frame.
+
+**Buttons**
+
+10. Every blue primary button (**Run Analysis**, **Run Detection**, **Run full
+    diagnostics**) must show **white** text. Hover → darker blue. Click → darker still.
+    Tab to one → visible focus ring. None may show dark-on-blue text.
+11. Grey secondary buttons must show dark text on white, and a disabled button must be
+    legible but obviously inert.
+
+**Privacy — confirm by screen-sharing the window**
+
+12. *System Diagnostics* → Environment tab. It must show Python/dependency **versions**,
+    CPU/GPU inference mode, CUDA availability, checkpoint verification and encoder
+    availability. It must **not** show the Windows username, a `C:\Users\…` path, a
+    `python.exe` path or an FFmpeg binary path.
+13. Logs tab: no absolute paths; the caption explains they are reduced.
+14. Evidence Explorer → *Raw record JSON* on a **historical** record: paths appear
+    repository-relative.
+15. Press `Ctrl+F` in the browser and search each page for `C:\Users` and your username.
+    Nothing should match.
+
+**Evidence Explorer export**
+
+16. Select one case → **Export whole case (.zip)** → unzip it. It must contain the
+    `.mp4`, the evidence `.jpg` frames, the CSV/JSON reports **and**
+    `EXPORT_MANIFEST.txt`. Open the manifest: it must list what was included, and if
+    anything was left out it must say so.
+17. Confirm a *different* case's files are **not** in the archive.
+
+**Layout**
+
+18. No text clipped at a card edge, no chart label cut off at 1.0, no "0 KB" beside a file
+    that has content, no sidebar badge chopped off, no oversized empty player.
 
 ---
 

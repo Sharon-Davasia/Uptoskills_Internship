@@ -50,11 +50,23 @@ def read_json(path: Path, default: Any = None) -> Any:
 
 
 def human_size(num_bytes: int | float) -> str:
-    n = float(num_bytes)
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n:.1f} {unit}" if unit != "B" else f"{int(n)} B"
+    """Readable file size that never collapses a real file to '0 KB'.
+
+    Bytes are shown in bytes below 1 KB (a 300-byte JSON is "300 B", not
+    "0.3 KB"), and anything non-zero that rounds below the display precision
+    keeps a "<" marker so a valid small file is never reported as empty.
+    """
+    n = float(num_bytes or 0)
+    if n < 0:
+        n = 0.0
+    if n < 1024:
+        return f"{int(round(n))} B"
+    for unit in ("KB", "MB", "GB"):
         n /= 1024
+        if n < 1024 or unit == "GB":
+            if 0 < n < 0.05:
+                return f"<0.1 {unit}"
+            return f"{n:.1f} {unit}"
     return f"{n:.1f} GB"
 
 

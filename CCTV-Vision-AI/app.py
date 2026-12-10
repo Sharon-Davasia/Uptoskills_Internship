@@ -67,15 +67,22 @@ def main() -> None:
         module = __import__(module_name, fromlist=["render"])
         module.render(device)
     except Exception as exc:  # never leave a blank screen
+        # Sanitised: an exception message can contain absolute paths, a username
+        # or the interpreter location. The full traceback is written to the local
+        # log for troubleshooting; only the reduced form is shown.
+        from core import privacy
+        from core.logging_utils import log_exception
+
+        log_exception("page render", exc)
         ui.callout(
-            f"This page failed to render: {type(exc).__name__}: {exc}",
+            f"This page failed to render: {ui.esc(privacy.safe_exception(exc))}",
             "err",
             title="Page error",
         )
-        with st.expander("Traceback"):
-            import traceback
-
-            st.code(traceback.format_exc())
+        with st.expander("Technical detail"):
+            st.code(privacy.safe_traceback(exc))
+            st.caption("Local paths are reduced here. The full traceback is in "
+                       "the application log for troubleshooting.")
 
 
 if __name__ == "__main__":
