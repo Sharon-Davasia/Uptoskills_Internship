@@ -24,11 +24,12 @@ without execution. Tests that could not run on this host are listed explicitly i
 | `test_portability.py` | 31 | 31 | 0 | 0 |
 | `test_ui_navigation.py` | 31 | 31 | 0 | 0 |
 | `test_runtime_acceptance.py` | 71 | 71 | 0 | 0 |
-| **Total** | **232** | **232** | **0** | **0** |
+| `test_zone_detection_correctness.py` | 21 | 21 | 0 | 0 |
+| **Total** | **253** | **253** | **0** | **0** |
 
 ```
 $ python -m pytest tests/ -q
-232 passed in 79.74s
+253 passed in 197.57s
 ```
 
 The 31 tests in `test_portability.py` were added in the final pass and cover what had
@@ -354,6 +355,120 @@ states. Contrast is asserted numerically: white on `#2563B5` is **5.95:1**.
 
 `human_size()` no longer renders a valid small file as `0 KB`: sizes below 1 KB are shown
 in bytes (`300 B`), and a non-zero value that would round to zero shows `<0.1 KB`.
+
+## 7b. Zone Violation Detection — detection and tracking correctness
+
+Reported symptom on Windows: the module processed Robbery020 and showed **zero
+persons, zero track IDs, zero alerts** while people were visible in later frames.
+Two independent defects were confirmed, and one of them means part of the reported
+zero was *correct*.
+
+### Reproduction: what the model actually returns
+
+`ffprobe` on the clip: 640×480, 12 fps, 3841 frames (320 s). Frames were fed
+directly to the loaded checkpoint (`model.predict`, conf 0.25, imgsz 640,
+classes=[0]) with no pipeline code involved:
+
+| Frame (t) | Detections at 0.25 | Note |
+|---|---|---|
+| 1 (0.0 s) | 0 | empty corridor |
+| 30 (2.5 s) | 0 | empty corridor |
+| 60 (5.0 s) | 0 | empty corridor |
+| 90 (7.5 s) | 0 | empty corridor |
+| 120 (9.9 s) | 0 | empty corridor |
+
+Sweeping all 3841 frames at conf 0.10, sampling every 40th frame: **60 of 96
+sampled frames contain a detectable person**, from frame 240 onward. So a
+120-frame limit from frame 1 analyses an empty room — the zero count was *correct
+for that segment*. That is the first finding: the analysis window, not the model,
+was the primary reason nothing was seen.
+
+### Defect 1 — counting (confirmed by direct measurement)
+
+Running `model.track(persist=True)` on frames 290–300:
+
+| Frame | Boxes returned | `boxes.id` | Tracker output |
+|---|---|---|---|
+| 294 | 1 @ conf **0.27** | **None** | nothing |
+| 295 | 1 @ 0.318 | `[3]` | 1 track |
+
+The old code read boxes **only** when `boxes.id is not None`, then recorded
+`len(tracks)` as the person count. Frame 294 — a real person at 0.27 — was
+discarded entirely, and the remaining frames were recorded as *tracked* counts
+rather than detections. Two separate quantities had been collapsed into one.
+
+Mechanism, from the installed ultralytics 8.4.53 source
+(`trackers/track.py: on_predict_postprocess_end`): the callback replaces the
+result's boxes with tracker output, and when the tracker returns nothing the
+result keeps the **raw** boxes, whose `id` is `None`. So `boxes.id is None` means
+*"the tracker had nothing to say this frame"*, not *"nothing was detected"*.
+
+### Defect 2 — tracker lifecycle
+
+`model.predictor = None` to force a reset causes ultralytics to re-register its
+tracker callbacks on every subsequent `track()` call. Measured growth over three
+consecutive calls: 2 → 3 → 4 registered `on_predict_postprocess_end` callbacks.
+Each extra callback runs tracking post-processing again for the same frame, which
+produced **duplicate boxes for one person** (visible in the annotated video as the
+same person drawn as both `ID:10` and a dashed `UNTRACKED` box) and inflated the
+ID counter. `reset_tracker()` now resets tracker instances without discarding the
+predictor, and deduplicates any accumulated callbacks.
+
+Also confirmed: tracker callbacks persist after `track()` returns, so a later
+`predict()` on the cached model returns **tracked** results. Any "raw count" path
+must strip them first. This is pinned by a regression test.
+
+### Before and after, same clip, same checkpoint, same settings
+
+| Run | Range | Raw dets | Tracked | Untracked | Unique IDs | Report |
+|---|---|---|---|---|---|---|
+| **Before** (120 frames, t=0) | 0–9.9 s | **0** | **0** | *(not modelled)* | **0** | "zero persons" |
+| **After** (120 frames, t=0) | 0–9.9 s | 1 | 0 | 1 | 0 | outcome **B** — detected, not tracked |
+| **After** (600 frames, conf 0.15) | 0–49.9 s | 162 | 100 | 62 | 8 | is populated, partly tracked |
+| **After** (140 frames, from 150 s) | 150–161.6 s | many | tracked | — | >0 | outcome **C** |
+
+The "before" row is the reported defect. The "after" rows show the same footage
+now reporting the quantities separately, including the case where a person is
+detected but the tracker assigns no ID — which previously read as "zero persons".
+
+### Fixes
+
+* `inference/zone_violation/detection_capture.py` (new) — captures raw detector
+  output **before** tracker post-processing via a callback registered ahead of
+  ultralytics', so one forward pass yields both views. No second inference.
+* `pipeline.py` — reads boxes without requiring `boxes.id`; keeps raw, tracked and
+  untracked counts separate; only tracker-confirmed identities enter the temporal
+  rules; resets tracker state per run; accepts a start offset; records the
+  analysed window.
+* `renderer.py` — draws every real detection; untracked ones as dashed white
+  `UNTRACKED <conf>` boxes; no fabricated IDs; header/zone/alert bands no longer
+  overlap.
+* `diagnostics.py` (new) — pre-run frame sampling at 0.10/0.15/0.25/0.35 with
+  boxes, confidences, IDs and the tracker config, plus the three-outcome message.
+* `modules/zone_violation.py` — diagnostics panel, start-timestamp control,
+  five distinct counters, three distinct outcome callouts, per-frame table and
+  CSV download, detection trace on the alert chart.
+
+### Measured output consistency
+
+For a 140-frame run from t=150 s: `run_summary.json` `raw.total_detections` ==
+`detection_metrics.csv` column sum == the UI counter; and
+`raw == tracked + untracked` on every frame, so nothing vanishes between layers.
+`analysis_window.first_source_frame` == 1801 (150 s × 12 fps + 1).
+
+### Tracker configuration — reported, never altered
+
+Read from `ultralytics/cfg/trackers/botsort.yaml`: `tracker_type: botsort`,
+`track_high_thresh 0.25`, `track_low_thresh 0.1`, `new_track_thresh 0.25`,
+`track_buffer 30`, `match_thresh 0.8`, `fuse_score True`, `gmc_method sparseOptFlow`.
+These are the library defaults and were left untouched; they are displayed in the
+UI and written into every report.
+
+### Not claimed
+
+No detection accuracy is claimed: the clip has no per-frame ground truth. The
+numbers above are detector output and tracker behaviour, which is exactly what an
+examiner can re-verify from the per-frame CSV.
 
 ## 8. Tests NOT executed on this host
 

@@ -13,6 +13,7 @@ from core.historical import load_zone_historical_report
 from core.paths import new_run_dir
 from core.state import ensure_models
 from core.video_utils import probe_video
+from inference.zone_violation.diagnostics import outcome_explanation, scan_frames
 from inference.zone_violation.pipeline import run_zone_detection
 from inference.zone_violation.zone_manager import overlaps
 
@@ -23,6 +24,8 @@ def _video_choices() -> dict[str, Path]:
         ("Occlusion tracking output (1920×1080, 20s)", config.TASK3_VIDEO),
         ("SN_64 interaction analysis (3840×2160, 20s)", config.TASK2_CASES["SN_64"] / "SN_64_annotated.mp4"),
         ("Burglary066 interaction analysis", config.TASK2_CASES["Burglary066"] / "Burglary066_annotated.mp4"),
+        ("Robbery020 incident clip (overhead, 320s — used for the detection audit)",
+         config.ROBBERY020_CLIP),
     ):
         if Path(path).exists():
             mb = Path(path).stat().st_size / 1e6
@@ -32,8 +35,30 @@ def _video_choices() -> dict[str, Path]:
 
 def _alert_timeline(res) -> go.Figure:
     fig = go.Figure()
+    # Plot the real detection trace so an empty alert chart is still informative:
+    # it shows whether people were seen at all, which is the question an examiner
+    # actually asks when the alert count is zero.
+    records = getattr(res, "frame_records", None) or []
+    if records:
+        fig.add_trace(go.Scatter(
+            x=[r["timestamp_sec"] for r in records],
+            y=[r["raw_detections"] for r in records],
+            mode="lines", name="raw detections/frame",
+            line=dict(color=theme.ACCENT, width=1.2), opacity=0.55,
+            hovertemplate="t=%{x:.2f}s<br>%{y} person(s)<extra></extra>",
+        ))
+        fig.add_trace(go.Scatter(
+            x=[r["timestamp_sec"] for r in records],
+            y=[r["tracked_detections"] for r in records],
+            mode="lines", name="tracked/frame",
+            line=dict(color=theme.SUCCESS, width=1.2), opacity=0.8,
+            hovertemplate="t=%{x:.2f}s<br>%{y} tracked<extra></extra>",
+        ))
     if not res.alerts:
-        fig.add_annotation(text="no alerts fired", showarrow=False,
+        msg = ("no alerts fired"
+               if getattr(res, "total_detections", 0) else
+               "no alerts fired · no person detections in this range")
+        fig.add_annotation(text=msg, showarrow=False, y=0.97, yref="paper",
                            font=dict(color="#93a3b8", size=12))
     for trigger, colour in (("bike", theme.WARNING), ("grab_run", theme.ERROR)):
         pts = [a for a in res.alerts if a["trigger"] == trigger]
@@ -56,8 +81,8 @@ def _alert_timeline(res) -> go.Figure:
         template="plotly_white", height=280, margin=dict(l=8, r=8, t=12, b=8),
         paper_bgcolor=theme.CARD, plot_bgcolor=theme.CARD,
         xaxis=dict(title="source time (s)", gridcolor=theme.GRID),
-        yaxis=dict(title="pair confidence", range=[0, 1.05],
-                   gridcolor=theme.GRID),
+        yaxis=dict(title="persons / frame  (alerts plotted as confidence)",
+                   range=[0, 1.05], gridcolor=theme.GRID),
         legend=dict(orientation="h", y=1.14, x=0, font=dict(size=10)),
         font=dict(family="system-ui", size=11, color=theme.TEXT_SOFT),
     )
@@ -167,6 +192,11 @@ def render(device_info) -> None:
             help="Frames are downscaled for annotation/encoding only. YOLO still runs at imgsz 640.",
         )
         max_frames = st.number_input("Frame limit (0 = full)", 0, 100000, 0, 100, key="zv_maxf")
+        start_seconds = st.number_input(
+            "Start at (seconds)", 0.0, 36000.0, 0.0, 5.0, key="zv_start",
+            help="Skip to a segment that actually contains people. Robbery020's first "
+                 "10 seconds contain nobody, so a 120-frame limit sees an empty room.",
+        )
 
     if int(stride) > 1:
         ui.callout(
@@ -183,10 +213,18 @@ def render(device_info) -> None:
 
     source = None
     if uploaded is not None:
+        # Content-addressed: every Streamlit rerun re-delivers the same upload, and
+        # the previous timestamped name wrote a fresh multi-megabyte copy each time.
+        # Identical bytes now resolve to one path.
         up_dir = Path(st.session_state["upload_dir"])
         up_dir.mkdir(parents=True, exist_ok=True)
-        dest = up_dir / f"{int(time.time())}_{Path(uploaded.name).name}"
-        dest.write_bytes(uploaded.getbuffer())
+        payload = uploaded.getbuffer()
+        import hashlib
+
+        digest = hashlib.sha256(payload).hexdigest()[:16]
+        dest = up_dir / f"{digest}_{Path(uploaded.name).name}"
+        if not dest.exists():
+            dest.write_bytes(payload)
         source = dest
     elif pick != "(none)":
         source = choices[pick]
@@ -240,6 +278,99 @@ def render(device_info) -> None:
             ("grab_run rule", "just exited zone, speed >12 px, 2–12 window hits"),
         ])
 
+    # ---------- pre-run detection diagnostics ----------
+    # The zero-count defect was undiagnosable from the UI: the only feedback was a
+    # number after a multi-minute run. This samples a few frames and shows what the
+    # detector and tracker genuinely do before committing to the whole video.
+    if source is not None:
+        with st.expander("Detection diagnostics — check frames before a full run",
+                         expanded=False):
+            ui.callout(
+                "Samples a handful of frames and reports the detector's raw output, "
+                "the tracker's ID assignment and the effect of four confidence "
+                "thresholds. Nothing is fabricated: if the detector sees no one, it "
+                "says so.",
+                "info",
+            )
+            d1, d2, d3 = st.columns([1, 1, 1], gap="small")
+            with d1:
+                diag_start = st.number_input(
+                    "Start at (s)", 0.0, 36000.0, float(start_seconds), 5.0,
+                    key="zv_diag_start",
+                )
+            with d2:
+                diag_n = st.number_input("Frames to sample", 1, 20, 5, 1, key="zv_diag_n")
+            with d3:
+                diag_span = st.number_input("Span (s)", 1.0, 600.0, 20.0, 5.0,
+                                            key="zv_diag_span")
+
+            if st.button("Run diagnostics", key="zv_diag_run"):
+                with st.spinner("Sampling frames…"):
+                    try:
+                        rep = scan_frames(
+                            model, source, device.get("device") if isinstance(device, dict)
+                            else getattr(device, "device", device),
+                            start_seconds=float(diag_start), n_frames=int(diag_n),
+                            sample_span_seconds=float(diag_span),
+                        )
+                        st.session_state["zv_diag"] = rep
+                    except Exception as exc:
+                        st.session_state["zv_diag"] = {"ok": False,
+                                                       "error": f"{type(exc).__name__}: {exc}"}
+
+            rep = st.session_state.get("zv_diag")
+            if rep:
+                tone, title, message = outcome_explanation(rep)
+                ui.callout(message, tone, title=title)
+                if rep.get("ok"):
+                    rng = rep["analysed_range"]
+                    ui.stat_row([
+                        {"label": "Frames sampled", "value": str(rng["n_frames"]),
+                         "hint": f"{rng['start_seconds']}s – {rng['end_seconds']}s",
+                         "tone": "info"},
+                        {"label": "Detections at "
+                                 f"{rep['operating_confidence']:.2f}",
+                         "value": str(rep["thresholds"][rep["operating_confidence"]]["total_detections"]),
+                         "hint": "raw network output", "tone": ""},
+                        {"label": "Tracking IDs", "value": str(sum(
+                            len(t["ids"]) for t in rep["tracker"]["frames"])),
+                         "hint": "assigned by BoT-SORT", "tone": ""},
+                        {"label": "Analysed range",
+                         "value": f"{rng['start_seconds']:.0f}s",
+                         "hint": "recorded in the report", "tone": ""},
+                    ])
+
+                    st.markdown("**Detections by confidence threshold**")
+                    rows = []
+                    for conf_key, data in rep["thresholds"].items():
+                        rows.append({
+                            "confidence": conf_key,
+                            "frames with detections": data["frames_with_detections"],
+                            "total detections": data["total_detections"],
+                            "per-frame": ", ".join(
+                                str(f["count"]) for f in data["frames"]),
+                        })
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, height=170)
+
+                    st.markdown("**Raw detections and tracker assignment**")
+                    det_rows = []
+                    for fr in rep["tracker"]["frames"]:
+                        det_rows.append({
+                            "frame": fr["frame"],
+                            "raw": fr["raw"],
+                            "tracked": fr["tracked"],
+                            "untracked": fr["untracked"],
+                            "ids": "|".join(str(i) for i in fr["ids"]),
+                            "confidences": "|".join(f"{c:.2f}" for c in fr["confs"]),
+                        })
+                    st.dataframe(pd.DataFrame(det_rows), use_container_width=True, height=200)
+                    if any(fr["note"] for fr in rep["tracker"]["frames"]):
+                        st.caption(" · ".join(dict.fromkeys(
+                            fr["note"] for fr in rep["tracker"]["frames"] if fr["note"])))
+
+                    with st.expander("Tracker configuration actually in use"):
+                        ui.kv_table(list(rep["tracker"]["config"].items()))
+
     run_col, _ = st.columns([1, 3])
     with run_col:
         run = st.button("Run Detection", type="primary", use_container_width=True, key="zv_run")
@@ -262,7 +393,8 @@ def render(device_info) -> None:
             t0 = time.perf_counter()
             res = run_zone_detection(
                 model, source, device, run_dir, run_id,
-                max_frames=limit, confidence=conf, iou=iou,
+                max_frames=limit, start_seconds=float(start_seconds),
+                confidence=conf, iou=iou,
                 imgsz=config.ZONE_IMGSZ, frame_stride=int(stride),
                 max_proc_width=int(max_w), progress_cb=_progress,
                 cancel_cb=lambda: st.session_state.get("cancel_flag", False),
@@ -303,20 +435,27 @@ def render(device_info) -> None:
 def _render_result(res) -> None:
     ui.section("Detection result", "Generated by this run")
 
-    # Two different things sit side by side here and are easy to conflate:
-    #  * persons  — the YOLO network's own detections (class 0 only)
-    #  * alerts   — a heuristic rule layer on top of those detections, which can
-    #               fire zero times even when many people were detected.
-    # The label says "suspect" because the rule is an inference, not a finding.
+    # Five distinct quantities, previously conflated into one "person detections"
+    # number that was really len(tracked boxes):
+    #   raw       — the network's own output (class 0), before tracker filtering
+    #   tracked   — the subset the tracker identified
+    #   untracked — real detections with no ID; counted and drawn, never ruled on
+    #   alerts    — heuristic rule firings on top of tracked identities
+    #   devices   — the detector's own recall limit is stated, not hidden
+    raw_n = int(res.total_detections)
+    tracked_n = int(getattr(res, "tracked_detections", 0))
+    untracked_n = int(getattr(res, "untracked_detections", 0))
     ui.stat_row([
+        {"label": "Raw person detections", "value": f"{raw_n:,}",
+         "hint": f"{res.detection_frames:,} of {res.frames_analysed:,} frames analysed",
+         "tone": "info" if raw_n else "warn"},
+        {"label": "Tracked detections", "value": f"{tracked_n:,}",
+         "hint": f"{getattr(res, 'tracked_frames', 0):,} frames · "
+                 f"{len(res.unique_track_ids)} unique ID(s)", "tone": ""},
+        {"label": "Without a track ID", "value": f"{untracked_n:,}",
+         "hint": "below tracker association threshold", "tone": "warn" if untracked_n else ""},
         {"label": "Suspected-interaction alerts", "value": f"{len(res.alerts):,}",
-         "hint": "per-frame rule firings", "tone": "err" if res.alerts else "ok"},
-        {"label": "Grouped incidents", "value": str(len(res.grouped_incidents)),
-         "hint": "merged within 90 frames", "tone": ""},
-        {"label": "Person detections", "value": f"{res.total_detections:,}",
-         "hint": f"{res.detection_frames:,} frames with ≥1 person", "tone": "info"},
-        {"label": "Unique track IDs", "value": str(len(res.unique_track_ids)),
-         "hint": f"max {res.max_concurrent_persons} concurrent", "tone": ""},
+         "hint": "heuristic rule firings", "tone": "err" if res.alerts else ""},
         {"label": "Processing speed", "value": f"{res.processing_fps:.1f} fps",
          "hint": f"{res.frames_processed:,} frames in {res.processing_seconds:.0f}s", "tone": ""},
     ])
@@ -380,21 +519,83 @@ def _render_result(res) -> None:
                 with pc[i % len(pc)]:
                     st.image(p, use_container_width=True)
 
-    if not res.alerts:
-        # A clean run is a result, not a failure. Explain the two layers so nobody
-        # reads "0 alerts" as "no people were detected".
+    # Three genuinely different outcomes. Reporting them the same way was the
+    # presentation half of the zero-detection defect: a run where the model saw
+    # nobody used to look identical to a run where people were tracked but the
+    # rules stayed quiet.
+    if raw_n == 0:
         ui.callout(
-            f"No suspected-interaction alerts fired in this run. This is a valid "
-            f"outcome, not an error: <b>{res.total_detections:,} person detections</b> "
-            f"across {res.detection_frames:,} frames were recorded, but none met the "
-            f"zone, proximity and temporal rules simultaneously. Detection counts and "
-            f"alert counts measure different things.",
-            "ok", title="Zero alerts — detection still ran",
+            f"The model returned <b>no person detections at all</b> in "
+            f"{res.frames_analysed:,} analysed frames at confidence "
+            f"{(res.config_used or {}).get('confidence', 0.25):.2f}. "
+            f"This is a real detector result, not a counting or display problem. "
+            f"Before concluding anything about the footage, check: "
+            f"<br>· Does the analysed range contain people? (Robbery020's first ~10 s "
+            f"contains nobody — use <i>Start at</i>.)"
+            f"<br>· Is the camera a steep overhead view? The detector is trained on "
+            f"street-level footage and is weak on top-down scenes."
+            f"<br>· Are the people small, heavily occluded, or in dark areas?"
+            f"<br>· Try a lower confidence threshold — but a lower threshold that "
+            f"still yields nothing will not be lowered further to force a result.",
+            "err", title="A. No persons detected — check the footage",
+        )
+    elif tracked_n == 0:
+        ui.callout(
+            f"The detector found <b>{raw_n:,} person detections</b> across "
+            f"{res.detection_frames:,} frames, but the tracker assigned <b>no IDs</b>. "
+            f"Detection succeeded; identity association did not. Every detection was "
+            f"below the tracker's new-track threshold, so it is counted and drawn as "
+            f"<i>UNTRACKED</i> but cannot enter the interaction rules — those rules "
+            f"compare identified people over time. Raising detection confidence or "
+            f"using stride 1 usually stabilises association.",
+            "warn", title="B. Persons detected but not tracked",
+        )
+    elif not res.alerts:
+        ui.callout(
+            f"A valid zero-alert result. <b>{tracked_n:,} tracked detections</b> "
+            f"({len(res.unique_track_ids)} unique ID(s)) were evaluated against the "
+            f"zone, proximity and temporal rules, and none satisfied all of them "
+            f"simultaneously. This means no <i>suspected</i> interaction — it does not "
+            f"establish that nothing happened.",
+            "ok", title="C. Tracked, but no interaction alerts",
         )
 
     if res.grouped_incidents:
         ui.section("Suspected interaction incidents", "Grouped from raw alert frames")
         st.dataframe(pd.DataFrame(res.grouped_incidents), use_container_width=True, height=220)
+
+    # Per-frame detector output, so the examiner can verify the counters against
+    # the annotated video without re-running anything.
+    records = getattr(res, "frame_records", None) or []
+    if records:
+        with st.expander(f"Per-frame detections ({len(records):,} analysed frames)"):
+            st.caption(
+                "Raw = the network's own output. Tracked = identified by BoT-SORT. "
+                "Untracked = real detections with no ID, drawn as dashed boxes."
+            )
+            df = pd.DataFrame(records)
+            keep = [c for c in ("frame", "timestamp_sec", "raw_detections",
+                                "tracked_detections", "untracked_detections",
+                                "max_confidence", "mean_confidence", "track_ids")
+                    if c in df.columns]
+            st.dataframe(df[keep], use_container_width=True, height=260)
+            st.download_button(
+                "Per-frame detections (CSV)", df[keep].to_csv(index=False).encode(),
+                "detection_metrics.csv", key="zv_dl_metrics",
+            )
+            tinfo = getattr(res, "tracker_info", None) or {}
+            if tinfo:
+                ui.kv_table([
+                    ("Tracker backend", tinfo.get("backend", tinfo.get("tracker_type", "?"))),
+                    ("track_high_thresh", tinfo.get("live_track_high_thresh",
+                                                    tinfo.get("track_high_thresh", "?"))),
+                    ("new_track_thresh", tinfo.get("live_new_track_thresh",
+                                                   tinfo.get("new_track_thresh", "?"))),
+                    ("track_low_thresh", tinfo.get("live_track_low_thresh",
+                                                   tinfo.get("track_low_thresh", "?"))),
+                    ("Tracker reset before run", "yes" if getattr(res, "tracker_reset", False)
+                     else "no live tracker existed (fresh)"),
+                ])
 
     with st.expander(f"Raw alert records ({len(res.alerts)})"):
         if res.alerts:

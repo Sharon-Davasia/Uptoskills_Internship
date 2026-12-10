@@ -34,7 +34,20 @@ from inference.zone_violation.alert_manager import (
     AlertPersistenceManager,
     TemporalZoneViolationDetector,
 )
-from inference.zone_violation.renderer import draw_frame, draw_scale_indicator
+from inference.zone_violation.detection_capture import (
+    DetectionCapture,
+    _boxes_to_records,
+    reset_tracker,
+    source_timestamp,
+    tracked_boxes,
+    tracker_config,
+    tracker_state_note,
+)
+from inference.zone_violation.renderer import (
+    draw_frame,
+    draw_scale_indicator,
+    draw_stale_overlay,
+)
 from inference.zone_violation.tracker import PersonZoneTracker, TrackInterpolator
 from inference.zone_violation.zone_manager import build_pixel_zones, overlaps
 
@@ -64,12 +77,15 @@ class ZoneRunResult:
     processing_fps: float
     frames_analysed: int
     frame_stride: int
+    #: frames where the NETWORK returned >=1 person (raw, pre-tracker)
     detection_frames: int
+    #: every person the network returned, summed over frames (raw, pre-tracker)
     total_detections: int
     unique_track_ids: list[int]
     max_concurrent_persons: int
     mean_persons_when_present: float
     mean_confidence: float
+
     alerts: list[dict]
     grouped_incidents: list[dict]
     trigger_counts: dict
@@ -82,6 +98,28 @@ class ZoneRunResult:
     device: str
     model_info: dict
     config_used: dict
+    #: first and last SOURCE frame index actually analysed (1-based)
+    start_frame: int = 0
+    end_frame: int = 0
+    #: the requested start offset in seconds
+    start_seconds: float = 0.0
+    # ---- distinct counts added by the detection-correctness pass ----
+    #: frames where the tracker reported >=1 identified person
+    tracked_frames: int = 0
+    #: tracker-associated persons, summed over frames
+    tracked_detections: int = 0
+    #: raw detections the tracker did not report at all
+    untracked_detections: int = 0
+    #: frames that had raw detections but no tracking IDs
+    untracked_only_frames: int = 0
+    #: per-frame detection records (frame, counts, confidences, ids)
+    frame_records: list = field(default_factory=list)
+    #: the tracker configuration actually used, as observed
+    tracker_info: dict = field(default_factory=dict)
+    #: explicit statement of whether the tracker was reset before this run
+    tracker_reset: bool = False
+    #: diagnostics produced before the run, if any
+    preflight: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     cancelled: bool = False
 
@@ -124,13 +162,41 @@ class ZoneRunResult:
             "source_fps": round(self.source_fps, 3),
             "total_frames_in_video": self.total_frames,
             "frames_processed": self.frames_processed,
+            "analysis_window": {
+                "requested_start_seconds": round(self.start_seconds, 3),
+                "first_source_frame": self.start_frame,
+                "last_source_frame": self.end_frame,
+                "start_time_sec": round(source_timestamp(self.start_frame, self.source_fps), 3),
+                "end_time_sec": round(source_timestamp(self.end_frame, self.source_fps), 3),
+            },
             "processing_seconds": round(self.processing_seconds, 2),
             "processing_fps": round(self.processing_fps, 2),
-            "detection_frames": self.detection_frames,
+            # Each of these measures something different; conflating raw detector
+            # output with tracker output was the original counting defect.
             "frames_analysed_by_network": self.frames_analysed,
             "frame_stride": self.frame_stride,
             "stride_semantics": self.stride_semantics(),
-            "frame_detection_rate": round(self.detection_frames / max(1, self.frames_analysed), 4),
+            "raw": {
+                "frames_with_detections": self.detection_frames,
+                "frame_detection_rate": round(
+                    self.detection_frames / max(1, self.frames_analysed), 4),
+                "total_detections": self.total_detections,
+                "max_concurrent": self.max_concurrent_persons,
+                "mean_persons_when_present": round(self.mean_persons_when_present, 2),
+                "mean_confidence": round(self.mean_confidence, 4),
+                "source": "network output before tracker post-processing",
+            },
+            "tracking": {
+                "frames_with_tracked_persons": self.tracked_frames,
+                "tracked_detections": self.tracked_detections,
+                "detections_without_track_id": self.untracked_detections,
+                "frames_detected_but_untracked": self.untracked_only_frames,
+                "unique_track_ids": self.unique_track_ids,
+                "tracker_reset_before_run": self.tracker_reset,
+                "tracker_config": self.tracker_info,
+            },
+            # Kept for compatibility with historical records and older readers.
+            "detection_frames": self.detection_frames,
             "total_person_detections": self.total_detections,
             "unique_track_ids": self.unique_track_ids,
             "max_concurrent_persons": self.max_concurrent_persons,
@@ -198,6 +264,7 @@ def run_zone_detection(
     run_dir: Path,
     run_id: str,
     max_frames: int | None = None,
+    start_seconds: float = 0.0,
     confidence: float = config.ZONE_CONFIDENCE,
     iou: float = config.ZONE_IOU,
     imgsz: int = config.ZONE_IMGSZ,
@@ -222,6 +289,17 @@ def run_zone_detection(
     src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
+    # Seek to the requested start so a run can target a segment that contains
+    # people. Frame indices and timestamps stay expressed in SOURCE frames, so a
+    # segment analysed from 150 s still reports its true source time.
+    first_frame_index = 1
+    if start_seconds and start_seconds > 0:
+        seek_to = int(round(float(start_seconds) * src_fps))
+        if total and seek_to >= total:
+            seek_to = max(0, total - 1)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, seek_to)
+        first_frame_index = seek_to + 1
+
     scale = min(1.0, max_proc_width / src_w) if src_w > 0 else 1.0
     proc_w = int(src_w * scale) // 2 * 2
     proc_h = int(src_h * scale) // 2 * 2
@@ -238,17 +316,43 @@ def run_zone_detection(
     writer = VideoWriterH264(out_path, fps=src_fps, size=(proc_w, proc_h)) if save_video else None
 
     alerts: list[dict] = []
-    last_annotated = None
     snapshots: list[str] = []
     preview_frames: list[str] = []
     notes: list[str] = []
     zone_occupancy = {"ENTRY": 0, "CENTER": 0, "EXIT": 0, "UNKNOWN": 0}
     track_ids: set[int] = set()
-    detections_per_frame: list[int] = []
-    confidences: list[float] = []
-    frame_idx = 0
+    # Raw (network) counts — what the detector really returned.
+    raw_per_frame: list[int] = []
+    raw_confidences: list[float] = []
+    # Tracker counts — what the identity layer actually associated.
+    tracked_per_frame: list[int] = []
+    untracked_total = 0
+    untracked_only_frames = 0
+    tracked_total = 0
+    frame_records: list[dict] = []
+    prev_annotation_bgr = None
+    prev_zone_info: dict = {}
+    last_analysis_frame = 0
+    frame_idx = first_frame_index - 1
+    analysed_since_start = 0
     analysed_frames = 0
     cancelled = False
+
+    # ---- tracker lifecycle: state must never leak between independent runs ----
+    # model.track(persist=True) keeps BoT-SORT state (tracks, lost buffer, ID
+    # counter) alive on the cached predictor. Reset it, and drop the predictor so
+    # the next run builds trackers from scratch.
+    reset_done = reset_tracker(model)
+    notes.append(
+        "Tracker state explicitly reset before this run "
+        f"({tracker_state_note(model)})" if reset_done
+        else "Tracker state reset: no live tracker existed, a fresh predictor was created"
+    )
+    tinfo = tracker_config(model)
+
+    # Pre-tracker capture: one forward pass, two views of it.
+    capture = DetectionCapture()
+    capture.attach(model)
     t0 = time.perf_counter()
 
     try:
@@ -261,23 +365,36 @@ def run_zone_detection(
             if not ok or frame is None:
                 break
             frame_idx += 1
-            if max_frames and frame_idx > max_frames:
+            analysed_since_start += 1
+            if max_frames and analysed_since_start > max_frames:
                 frame_idx -= 1
-                notes.append(f"Frame limit reached ({max_frames}); remaining video not analysed.")
+                analysed_since_start -= 1
+                notes.append(
+                    f"Frame limit reached ({max_frames} frames from the start offset); "
+                    f"remaining video not analysed."
+                )
                 break
 
             if scale < 1.0:
                 frame = cv2.resize(frame, (proc_w, proc_h), interpolation=cv2.INTER_AREA)
 
-            # Frame stride: run the network + heuristics every Nth frame and reuse the
-            # last annotation in between. Output keeps every frame at source fps, so
-            # playback timing is unchanged. Disclosed in run notes when stride > 1.
+            # Frame stride: run the network + heuristics every Nth frame. In
+            # between, the output must keep the CURRENT source frame — re-writing
+            # the previous annotated image froze the video for stride-1 frames.
+            # The previous boxes/tracks are re-drawn as a visibly stale overlay so
+            # nothing is passed off as a fresh detection.
             run_detection_this_frame = (frame_stride <= 1) or (frame_idx % frame_stride == 0)
 
             if not run_detection_this_frame:
-                if last_annotated is not None:
+                if prev_annotation_bgr is not None:
+                    stale = draw_stale_overlay(
+                        frame, prev_annotation_bgr, prev_zone_info, pixel_zones,
+                        frame_idx, analysis_frame=last_analysis_frame,
+                        stride=frame_stride,
+                    )
+                    stale = draw_scale_indicator(stale, scale)
                     if writer is not None:
-                        writer.write(last_annotated)
+                        writer.write(stale)
                     if progress_cb is not None:
                         frac = min(1.0, frame_idx / total) if total > 0 else 0.0
                         progress_cb(frac, frame_idx, total, time.perf_counter() - t0)
@@ -290,25 +407,49 @@ def run_zone_detection(
                 device=str(device), half=False, classes=[0], verbose=False,
             )
 
-            tracks: list[tuple] = []
-            frame_confs: list[float] = []
-            if results and results[0].boxes is not None:
-                boxes = results[0].boxes
-                if boxes.id is not None and len(boxes) > 0:
-                    xyxy = boxes.xyxy.cpu().numpy()
-                    ids = boxes.id.cpu().numpy().astype(int)
-                    if boxes.conf is not None:
-                        frame_confs = boxes.conf.cpu().numpy().tolist()
-                    for box, tid in zip(xyxy, ids):
-                        x1, y1, x2, y2 = (int(v) for v in box)
-                        tracks.append((int(tid), x1, y1, x2, y2))
-                        track_ids.add(int(tid))
+            # ---- detection: read the result WITHOUT requiring tracking IDs ----
+            boxes = results[0].boxes if (results and results[0].boxes is not None) else None
+            tracker_view = _boxes_to_records(boxes, with_ids=True)
+
+            det = capture.collect(frame_idx, source_timestamp(frame_idx, src_fps))
+            det = capture.reconcile(det, tracker_view)
+            # If the capture hook did not run (older ultralytics), fall back to the
+            # tracker view rather than reporting nothing.
+            if not det.raw and not det.tracked and tracker_view:
+                det.raw = [{**t, "track_id": None, "source": "detector"} for t in tracker_view]
 
             analysed_frames += 1
-            detections_per_frame.append(len(tracks))
-            confidences.extend(frame_confs)
+            raw_confs = [d["conf"] for d in det.raw]
+            raw_per_frame.append(det.n_raw)
+            raw_confidences.extend(raw_confs)
+            tracked_per_frame.append(det.n_tracked)
+            tracked_total += det.n_tracked
+            untracked_total += det.n_untracked
+            if det.n_raw > 0 and det.n_tracked == 0:
+                untracked_only_frames += 1
 
-            tracks = interpolator.update(tracks) if tracks else []
+            for d in det.tracked:
+                if d["track_id"] is not None:
+                    track_ids.add(int(d["track_id"]))
+
+            frame_records.append({
+                **det.to_row(),
+                "detections": [
+                    {"track_id": d["track_id"], "conf": round(d["conf"], 4),
+                     "x1": d["x1"], "y1": d["y1"], "x2": d["x2"], "y2": d["y2"],
+                     "tracked": d["track_id"] is not None}
+                    for d in det.raw
+                ],
+                "tracker_note": det.tracker_note,
+            })
+
+            # ONLY tracker-confirmed identities may enter the temporal/zone rules.
+            # A detection without an ID is drawn and counted, never given a fake ID.
+            tracks = tracked_boxes(det)
+            # Interpolation must still advance its internal frame counter when no
+            # tracks come back, otherwise gap bookkeeping drifts.
+            tracks = interpolator.update(tracks)
+
             zone_info = zone_tracker.update(tracks, pixel_zones)
             for info in zone_info.values():
                 zone_occupancy[info["zone"]] = zone_occupancy.get(info["zone"], 0) + 1
@@ -320,7 +461,8 @@ def run_zone_detection(
                 alerts.append({
                     **v,
                     "frame": frame_idx,
-                    "timestamp": round(frame_idx / src_fps, 3),
+                    # 1-based frame index -> presentation time of that frame
+                    "timestamp": round(source_timestamp(frame_idx, src_fps), 3),
                     "zones": sorted({
                         zone_info.get(v["victim_id"], {}).get("zone", "?"),
                         zone_info.get(v["suspect_id"], {}).get("zone", "?"),
@@ -336,9 +478,14 @@ def run_zone_detection(
                 frame, tracks, display_violations, zone_info, pixel_zones,
                 frame_idx, fps_now, cooldown_frac=cooldown_frac,
                 smoothed_conf=persistence.smoothed_conf,
+                # Only the detections the tracker did NOT identify are drawn as
+                # untracked; passing every raw box drew the tracked person twice.
+                raw_detections=det.untracked,
             )
             annotated = draw_scale_indicator(annotated, scale)
-            last_annotated = annotated
+            prev_annotation_bgr = frame.copy()
+            prev_zone_info = dict(zone_info)
+            last_analysis_frame = frame_idx
 
             if writer is not None:
                 writer.write(annotated)
@@ -395,15 +542,34 @@ def run_zone_detection(
         )
     if not alerts:
         notes.append("No heuristic zone-violation alerts were triggered for this video.")
-    if not track_ids:
-        notes.append("No person detections at all — check the video and confidence threshold.")
     if not video_info.get("browser_compatible") and save_video:
         notes.append(
             "Annotated video was written with the OpenCV fallback encoder "
             f"({video_info.get('encoder')}); it may not play inline in every browser."
         )
 
-    present = [n for n in detections_per_frame if n > 0]
+    # Detach the pre-tracker hook so later predict() calls are unaffected.
+    capture.detach(model)
+
+    present = [n for n in raw_per_frame if n > 0]
+    present_tracked = [n for n in tracked_per_frame if n > 0]
+    # A detection without a tracking ID is a genuine detection, not a zero.
+    raw_total = int(sum(raw_per_frame))
+    if not raw_total:
+        notes.append("No person detections at all — check the video and confidence threshold.")
+    elif untracked_total and not track_ids:
+        notes.append(
+            f"{untracked_total} person detection(s) but no tracking IDs: the detector "
+            "succeeded and the tracker did not establish identities at these settings."
+        )
+    elif untracked_total:
+        notes.append(
+            f"{untracked_total} detection(s) were below the tracker's association "
+            "thresholds and carry no ID. They are counted and drawn as untracked but "
+            "do not enter the temporal rules."
+        )
+    if alerts and not track_ids:
+        notes.append("Unexpected: alerts exist without track IDs. Please report this.")
     result = ZoneRunResult(
         run_id=run_id,
         video_name=video_path.name,
@@ -419,12 +585,22 @@ def run_zone_detection(
         processing_fps=frame_idx / elapsed if elapsed > 0 else 0.0,
         frames_analysed=analysed_frames,
         frame_stride=int(frame_stride),
+        start_frame=int(first_frame_index),
+        end_frame=int(max(first_frame_index, frame_idx)),
+        start_seconds=float(start_seconds or 0.0),
         detection_frames=len(present),
-        total_detections=int(sum(detections_per_frame)),
+        total_detections=int(sum(raw_per_frame)),
         unique_track_ids=sorted(track_ids),
-        max_concurrent_persons=int(max(detections_per_frame) if detections_per_frame else 0),
+        max_concurrent_persons=int(max(raw_per_frame) if raw_per_frame else 0),
         mean_persons_when_present=float(np.mean(present)) if present else 0.0,
-        mean_confidence=float(np.mean(confidences)) if confidences else 0.0,
+        mean_confidence=float(np.mean(raw_confidences)) if raw_confidences else 0.0,
+        tracked_frames=len(present_tracked),
+        tracked_detections=int(tracked_total),
+        untracked_detections=int(untracked_total),
+        untracked_only_frames=int(untracked_only_frames),
+        frame_records=frame_records,
+        tracker_info=tinfo,
+        tracker_reset=bool(reset_done),
         alerts=alerts,
         grouped_incidents=_group_incidents(alerts),
         trigger_counts={
@@ -491,6 +667,21 @@ def run_zone_detection(
                 "|".join(g["zones"]),
             ])
 
+    # Per-frame detection record: lets an examiner verify the detector's real
+    # output against the annotated video and the UI counters.
+    with open(run_dir / "detection_metrics.csv", "w", newline="", encoding="utf-8") as fh:
+        wr = csv.writer(fh)
+        wr.writerow([
+            "frame", "timestamp_sec", "raw_detections", "tracked_detections",
+            "untracked_detections", "max_confidence", "mean_confidence", "track_ids",
+        ])
+        for r in frame_records:
+            wr.writerow([
+                r["frame"], r["timestamp_sec"], r["raw_detections"],
+                r["tracked_detections"], r["untracked_detections"],
+                r["max_confidence"], r["mean_confidence"], r["track_ids"],
+            ])
+
     payload = {
         **result.summary(),
         "output_video": config.portable(result.output_video) if result.output_video else None,
@@ -505,6 +696,7 @@ def run_zone_detection(
         },
         "alerts": result.alerts,
         "grouped_incidents": result.grouped_incidents,
+        "frame_detections": result.frame_records,
     }
     with open(run_dir / "reports" / "run_summary.json", "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2, default=str)

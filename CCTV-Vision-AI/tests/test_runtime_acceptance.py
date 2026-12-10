@@ -404,12 +404,20 @@ def test_fast_mode_states_no_evidence_package(app_root):
 # ---------------------------------------------------------------------------
 
 def test_zone_distinguishes_detections_from_alerts(app_root):
+    """Raw detections, tracked detections and heuristic alerts are separate.
+
+    Superseded wording from the UI pass ("Person detections") by the detection
+    correctness pass, which splits the single count into the three quantities it
+    had been conflating.
+    """
     src = (Path(app_root) / "modules" / "zone_violation.py").read_text(encoding="utf-8")
-    assert "Person detections" in src, "person detections are not labelled distinctly"
+    for label in ("Raw person detections", "Tracked detections", "Without a track ID"):
+        assert label in src, f"missing distinct counter: {label}"
     assert "Suspected-interaction alerts" in src, \
         "alerts are not labelled as heuristic suspected interactions"
-    # a zero-alert run must be explained as valid, not shown as an error
-    assert "Zero alerts" in src or "zero alerts" in src.lower()
+    # a zero-alert run must be explained as valid, and zero-DETECTION must not be
+    assert "valid zero-alert result" in src.lower()
+    assert "No persons detected" in src
 
 
 def test_zone_resolves_portable_paths_before_existence_check(app_root):
@@ -730,7 +738,9 @@ def test_all_download_controls_have_content(app_at):
     for dl in downloads:
         url = dl.proto.url
         assert url, f"download button {dl.label!r} has no media payload"
-        assert "0 KB" not in dl.label and "0.0 KB" not in dl.label, (
+        # Match a *standalone* zero size: "901.0 KB" contains the substring
+        # "0 KB", so a plain `in` check gives a false positive.
+        assert not re.search(r"(?<![\d.])0(?:\.0)?\s*(?:KB|kB|kb)\b", dl.label), (
             f"download button advertises {dl.label!r} for a real file"
         )
 

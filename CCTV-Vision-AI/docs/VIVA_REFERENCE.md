@@ -200,6 +200,33 @@ The two track IDs in the firing pair are *labelled* victim and suspect by their
 position in the pair. They are **not identities** and the network did not classify
 anything as a crime.
 
+### "Why did a run report zero persons when people were visible?"
+
+Ask which of the three cases it was; the app now reports them separately.
+
+**A. Nothing in the analysed range.** Robbery020's first ~10 s are an empty
+corridor. The model returns genuinely zero detections there at every threshold
+from 0.10 to 0.35. A 120-frame limit at 12 fps covers exactly that empty span. Use
+*Start at (seconds)* or the pre-run diagnostics.
+
+**B. Detected but untracked.** Ultralytics' tracker callback replaces result boxes
+with tracker output and leaves `boxes.id = None` when the tracker returns nothing —
+which happens on the first sighting of a person. The old code read boxes only when
+`boxes.id` was not `None`, so a real detection at confidence 0.27 (frame 294) was
+discarded. The pipeline now captures detector output *before* tracker
+post-processing, counts both views, and draws the unassociated boxes as
+`UNTRACKED`. Only tracked identities enter the temporal rules.
+
+**C. Tracked, no alerts.** A valid zero-alert result.
+
+**Was the threshold lowered?** No. The BoT-SORT defaults
+(`track_high_thresh` 0.25, `new_track_thresh` 0.25, `track_low_thresh` 0.1) and the
+detection threshold are original and are displayed in the UI.
+
+**What is the model's real weakness here?** Robbery020 is a near-vertical overhead
+view, far from street-level training data. At frame 600 a visible person scores
+0.12. That is a genuine recall limitation, documented rather than papered over.
+
 ### "What is BoT-SORT doing?"
 
 It associates detections across frames into persistent tracks, using Kalman-filter
@@ -221,7 +248,7 @@ strobe.
 
 ### "Did you change the original detection logic?"
 
-Six documented changes, all in `MODEL_VERIFICATION.md` and the Documentation page:
+Documented changes, all in `MODEL_VERIFICATION.md` and the Documentation page:
 
 1. Fresh tracker/zone/alert state per video (originally reused across a 30-video loop).
 2. `TemporalZoneViolationDetector` now honours its `window` argument (previously
@@ -231,6 +258,11 @@ Six documented changes, all in `MODEL_VERIFICATION.md` and the Documentation pag
    runs at imgsz 640.
 5. Every alert stores its trigger evidence (speed, approach, frames-in-zone).
 6. Raw alerts are additionally grouped into incidents without modifying the records.
+7. Raw / tracked / untracked detections are counted separately, and untracked
+   detections are drawn without inventing IDs.
+8. Tracker state is explicitly reset per run, without discarding the predictor
+   (discarding it makes Ultralytics re-register tracker callbacks, which produced
+   duplicate boxes for one person).
 
 Source thresholds were **not** retuned.
 

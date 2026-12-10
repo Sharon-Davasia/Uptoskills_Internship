@@ -205,7 +205,7 @@ Expected results:
 | `verify_environment.py` | `RESULT: READY` |
 | `inspect_checkpoints.py` | `Total : 2 / 2` |
 | `smoke_test.py` | `RESULT: ALL CHECKS PASSED` |
-| `pytest tests -q` | `232 passed` |
+| `pytest tests -q` | `253 passed` |
 
 ---
 
@@ -282,6 +282,28 @@ is always what the model analyses.
 
 If a clip still will not play, the player is replaced by an explanation and a
 **Download original video** button. Play that file in a local player; it is unmodified.
+
+### Zone Violation Detection reports zero persons
+
+Two separate things cause this, and the app now tells you which one happened.
+
+**1. The analysed range contains nobody.** Robbery020's first ~10 seconds are an
+empty corridor — a 120-frame limit at 12 fps is 10 seconds. Use the **Start at
+(seconds)** control to jump to a populated segment (150 s works for that clip), or
+**Detection diagnostics** to sample frames first. The run report records the
+analysed window.
+
+**2. The detector genuinely cannot see them.** This checkpoint is trained on
+street-level CCTV and is weak on steep overhead views. At frame 600 of Robbery020 a
+person is plainly visible and the model scores only 0.12 — below the 0.25 operating
+threshold. The threshold is not lowered automatically to manufacture a result.
+
+Persons detected but no tracking IDs is the third case: the detector succeeded and
+BoT-SORT did not associate the boxes (its `new_track_thresh` is 0.25). Those boxes
+are counted and drawn as dashed `UNTRACKED` boxes with their real confidence, and
+they cannot enter the interaction rules, which compare identified people over time.
+
+A run with **zero alerts** after people were tracked is a valid result and says so.
 
 ### Inference is slow
 
@@ -424,6 +446,16 @@ These are implemented behaviours visible in the interface, not documentation cla
 - **Missing data is shown as missing.** NaN metrics display "not available".
 - **No network at inference.** All weights are local; System Diagnostics proves it by
   loading both checkpoints with outbound sockets blocked.
+- **Detections, tracks and alerts are counted separately.** The number of raw
+  network detections, the number of them the tracker identified, the number left
+  without an ID, unique track IDs and alert firings are five different numbers and
+  are never collapsed into one.
+- **No fabricated tracking IDs.** A detection the tracker did not associate is
+  drawn as `UNTRACKED` with its real confidence and is excluded from the temporal
+  rules. It is counted, not silently dropped.
+- **The analysis window is stated.** Every run records the first and last source
+  frame analysed and the requested start time, so "zero detections" can be read
+  against what was actually looked at.
 - **Suspicion is not asserted as fact.** A positive video-level result reads
   **SUSPECTED THEFT**, not "THEFT", and an uncalibrated score is labelled as a ranking
   signal rather than a probability.
@@ -442,7 +474,7 @@ These are implemented behaviours visible in the interface, not documentation cla
   username, interpreter path, FFmpeg binary path and processor brand string are removed
   from every view and export. A scan of all nine pages for eight leak patterns finds zero
   hits — and that scan is a test.
-- **Repository originals are untouched.** All 232 tests pass; `git status` shows only
+- **Repository originals are untouched.** All 253 tests pass; `git status` shows only
   changes inside `CCTV-Vision-AI/`.
 
 ---
@@ -460,7 +492,7 @@ Read `KNOWN_LIMITATIONS.md` for the full list. The three that matter most:
    (`yolov8n.pt`, COCO YOLO) plus `torchreid`; substituting other models would
    misrepresent the original work.
 
-Additionally: this project has **never been executed on Windows**. All 232 tests and
+Additionally: this project has **never been executed on Windows**. All 253 tests and
 all inference verification ran on Linux with the same Python 3.11 interpreter. Windows
 wheel availability was verified from PyPI metadata. Run `setup.bat` on the actual audit
 laptop before the examiners arrive.

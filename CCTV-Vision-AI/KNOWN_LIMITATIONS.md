@@ -149,7 +149,7 @@ smoothed over.
 
 **Impact: medium — affects confidence in delivery.**
 
-The build and all 232 tests ran on Linux. `setup.bat` and `run.bat` are written with
+The build and all 253 tests ran on Linux. `setup.bat` and `run.bat` are written with
 quoted paths, error checks at every step and interactive pause points, but they were
 **not executed on Windows** during this build.
 
@@ -336,6 +336,74 @@ therefore needs its exports taken individually.
 
 ---
 
+## L20 — Module D recall on steep overhead footage is genuinely weak
+
+**Impact: HIGH for detection quality. This is a model limitation, not a bug.**
+
+Robbery020 is an almost straight-down camera view. Sweeping the full 3841-frame
+clip at confidence 0.10, the detector finds a person in **60 of 96 sampled frames**
+— it does work on this footage, but confidence is often marginal. Measured:
+
+| Frame | Person visible | Max confidence |
+|---|---|---|
+| 60 | no | — |
+| 240 | yes | **0.506** |
+| 300 | yes | 0.419 |
+| 480 | yes | 0.484 |
+| 600 | yes | **0.120** |
+
+At frame 600 a person is plainly visible and the model scores 0.12, below the
+0.25 operating threshold. Lowering the threshold to 0.10 recovers that frame but
+is not done by default, because it would also admit false positives elsewhere and
+mask the real limitation. **No threshold was changed to force detections.**
+
+The checkpoint was trained on street-level CCTV. A top-down view is a genuine
+domain shift, and the honest statement is that this detector under-performs on
+this camera angle. Nothing here is fixed by the counting correction: the counting
+defect was real and separate, and both are documented.
+
+---
+
+## L21 — The tracker assigns IDs later than the detector fires
+
+**Impact: medium — explained in the UI, not hidden.**
+
+With the shipped BoT-SORT settings (`track_high_thresh: 0.25`,
+`new_track_thresh: 0.25`), a detection at confidence 0.24 is a real network
+output that the tracker will never associate. Ultralytics then leaves
+`boxes.id` as `None`, and its callback replaces the result's boxes with the
+(tracked) subset. On the first sighting of a person the tracker commonly returns
+nothing at all, so `boxes.id` is `None` for a frame that genuinely contains
+someone — verified at frame 294 of Robbery020 (detection confidence 0.27, no ID).
+
+These settings were **not** modified: changing them would alter tracking
+behaviour the brief requires preserved. Instead the pipeline now:
+counts raw and tracked detections separately, draws the untracked ones as dashed
+`UNTRACKED` boxes with their real confidence, and keeps every untracked detection
+out of the temporal rules, which need identities to compare people over time.
+
+---
+
+## L22 — Ultralytics leaves tracker callbacks on the model
+
+**Impact: low now, but it silently invalidates "raw" counts if ignored.**
+
+`register_tracker()` attaches `on_predict_start` and
+`on_predict_postprocess_end` callbacks to the **model object**, and they persist
+after `track()` returns. A later `predict()` on the same cached model therefore
+runs the tracker too and comes back with `boxes.id` populated — measured
+directly, and pinned by a regression test. Any code that needs untouched detector
+output must call `strip_tracker_callbacks()` first; the diagnostics module does.
+
+A related trap: setting `model.predictor = None` to "reset" causes Ultralytics to
+re-register the tracker on every subsequent call. Several stacked tracker
+callbacks then post-process each frame repeatedly, producing **duplicate boxes for
+one person** and inflating the ID counter. `reset_tracker()` therefore resets the
+tracker instances without discarding the predictor, and deduplicates any
+callbacks it finds.
+
+---
+
 ## Summary for an examiner
 
 | Question | Honest answer |
@@ -351,7 +419,9 @@ therefore needs its exports taken individually.
 | Do the Quick Launch buttons work? | Yes — callbacks set page *and* sidebar before render; all 4 verified live |
 | Is the light theme accessible? | Text yes — all 13 pairings meet WCAG AA; verified structurally, not in a browser |
 | Do repository videos play in a browser now? | Yes — they are converted to H.264/yuv420p/faststart on demand; verified by re-probing the output, not by watching a player |
-| Is the converted preview feeding the model? | No — inference always reads the original file; enforced by test |
+| Does Module D detect people reliably? | Yes at normal distances; **weakly on steep overhead views** — measured 0.12–0.51 confidence on Robbery020 |
+| Does a zero count mean the code is broken? | No — raw vs tracked vs untracked are now reported separately, with the analysis window stated |
+| Were detection thresholds lowered to force results? | No — the tracker config and thresholds are original and are displayed |
 | Is personal information exposed on screen? | No — zero hits across all nine pages for paths, username, interpreter, FFmpeg binary and CPU brand |
 | Can a case export silently lose files? | No — the ZIP carries a manifest and the UI flags partial exports |
 | Are Modules B and C shown as live? | No — badged Historical on Overview, as they are |

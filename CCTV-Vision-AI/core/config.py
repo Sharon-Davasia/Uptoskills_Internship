@@ -57,6 +57,15 @@ TASK3_LOG = TASK3_DIR / "occlusion_recovery_log (7).txt"
 # Historical evidence-capture incident folders (Kaggle export, read-only)
 HISTORICAL_EVIDENCE_ROOTS = [TASK1_DIR / "FULL_FILES"]
 
+# The 320-second Robbery020 incident clip. It is the footage used to reproduce the
+# zone-detection zero-count defect: the first ~10 s contain no people at all, and
+# the first person the model can see appears around frame 240 (~20 s). It is a
+# steep overhead camera, which is far from the detector's training distribution.
+ROBBERY020_CLIP = (
+    TASK1_DIR / "FULL_FILES" / "Robbery020_-20260428T165355Z-3-001"
+    / "Robbery020_" / "Robbery020_incident_clip.mp4"
+)
+
 # ----------------------------------------------------------------------------
 # Model architecture constants — copied verbatim from the original V8 source
 # ----------------------------------------------------------------------------
